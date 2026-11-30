@@ -2,11 +2,13 @@ package octen_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"time"
 
 	octen "github.com/Octen-Team/octen-go"
@@ -310,4 +312,29 @@ func ExampleMonitorsService_Update() {
 	}
 	fmt.Println(resp.Data.Status)
 	// Output: paused
+}
+
+func ExampleVerifyWebhook() {
+	// In a real handler the secret comes from your configuration; it is returned once by Create,
+	// or by Update when a webhook is added or its secret rotated.
+	secret := os.Getenv("OCTEN_WEBHOOK_SECRET")
+	http.HandleFunc("/octen/webhook", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if err := octen.VerifyWebhook(body, r.Header, secret); err != nil {
+			http.Error(w, "invalid signature", http.StatusUnauthorized)
+			return
+		}
+		var payload octen.MonitorWebhookPayload
+		if err := json.Unmarshal(body, &payload); err != nil {
+			http.Error(w, "bad payload", http.StatusBadRequest)
+			return
+		}
+		// Each run is delivered once per webhook; deduplicate on (MonitorID, RunID) if you retry work.
+		fmt.Println(payload.MonitorID, payload.RunID, len(payload.Items))
+		w.WriteHeader(http.StatusNoContent)
+	})
 }

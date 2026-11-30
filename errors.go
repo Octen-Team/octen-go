@@ -16,6 +16,10 @@ var (
 	ErrServer           = errors.New("octen: server error")
 )
 
+// ErrWebhookVerification matches every error VerifyWebhook returns; answer such a delivery with
+// a 4xx and do not process it.
+var ErrWebhookVerification = errors.New("octen: webhook verification failed")
+
 // APIError is returned when the API answers with a non-2xx status, or with a 2xx
 // whose body is not a successful envelope or cannot be decoded into the typed
 // response (Message then starts with "decode response:").
