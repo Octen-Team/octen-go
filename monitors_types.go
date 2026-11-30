@@ -166,7 +166,7 @@ type MonitorTopicUpdate struct {
 func (p MonitorTopicUpdate) MarshalJSON() ([]byte, error) { return marshalObject(p) }
 
 // UnmarshalJSON decodes into a fresh value, so a field absent from b is unset even when p is
-// reused; otherwise a change from an earlier patch, such as rotate_secret, would be sent again.
+// reused; otherwise a change from an earlier patch, such as include_images, would be sent again.
 func (p *MonitorTopicUpdate) UnmarshalJSON(b []byte) error {
 	type plain MonitorTopicUpdate
 	var fresh plain
@@ -188,7 +188,7 @@ type MonitorPageUpdate struct {
 func (p MonitorPageUpdate) MarshalJSON() ([]byte, error) { return marshalObject(p) }
 
 // UnmarshalJSON decodes into a fresh value, so a field absent from b is unset even when p is
-// reused; otherwise a change from an earlier patch, such as rotate_secret, would be sent again.
+// reused; otherwise a change from an earlier patch, such as output_schema, would be sent again.
 func (p *MonitorPageUpdate) UnmarshalJSON(b []byte) error {
 	type plain MonitorPageUpdate
 	var fresh plain

@@ -149,7 +149,7 @@ func TestLiveMonitors(t *testing.T) {
 	}
 	// Read back, so an update that answered without applying the change can't pass.
 	if after, err := c.Monitors.Get(ctx, id); err != nil || after.Data == nil || after.Data.MonitorID != id || after.Data.Webhook != nil || after.Data.Condition != nil {
-		t.Fatalf("get after removal: %v", err)
+		t.Fatalf("get after removal: %+v, %v", after, err)
 	}
 
 	trig, err := c.Monitors.Trigger(ctx, id)

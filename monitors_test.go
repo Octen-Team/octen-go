@@ -712,8 +712,11 @@ func TestMonitorUpdateParamsDecodeIntoReusedValue(t *testing.T) {
 		}
 	}
 	var topic MonitorTopicUpdate
-	_ = json.Unmarshal([]byte(`{"include_images":true}`), &topic)
-	_ = json.Unmarshal([]byte(`{"query":"q"}`), &topic)
+	for _, in := range []string{`{"include_images":true}`, `{"query":"q"}`} {
+		if err := json.Unmarshal([]byte(in), &topic); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if out, _ := json.Marshal(topic); string(out) != `{"query":"q"}` {
 		t.Fatalf("reused topic: %s", out)
 	}
