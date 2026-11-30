@@ -45,6 +45,21 @@ func (n Nullable[T]) MarshalJSON() ([]byte, error) {
 	return marshalNoEscape(n.value)
 }
 
+// UnmarshalJSON reads null as Null and any other value as Value; a field absent from the JSON
+// stays unset, so a saved patch decodes back to the same three states.
+func (n *Nullable[T]) UnmarshalJSON(b []byte) error {
+	if string(bytes.TrimSpace(b)) == "null" {
+		*n = Null[T]()
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*n = Value(v)
+	return nil
+}
+
 func (n Nullable[T]) unset() bool { return !n.set }
 
 // nullableElem lets the contract test see the type a Nullable carries.

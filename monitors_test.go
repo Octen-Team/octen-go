@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -639,5 +641,47 @@ func TestWebhookSecretMaskedForEveryVerb(t *testing.T) {
 	}
 	if !strings.Contains(string(r.Data.Webhook.Secret), "000G40O40K30E209") {
 		t.Fatal("the secret must stay readable")
+	}
+}
+
+type failingBody struct{ err error }
+
+func (b failingBody) Read([]byte) (int, error) { return 0, b.err }
+func (failingBody) Close() error               { return nil }
+
+// A response arrived, so a failure while reading its body means the write was sent.
+func TestMonitorWriteNotRetriedAfterResponseArrived(t *testing.T) {
+	var calls int
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		dialErr := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: failingBody{dialErr}, Request: r}, nil
+	})}
+	c := newTestClient(t, "https://api.example", WithHTTPClient(client))
+	c.Monitors.c.transport.sleep = func(context.Context, time.Duration) error { return nil }
+	if _, err := c.Monitors.Create(monCtx, MonitorCreateParams{Type: "topic", Topic: &MonitorTopicOptions{Query: "q"}}); err == nil {
+		t.Fatal("want an error")
+	}
+	if calls != 1 {
+		t.Fatalf("sent %d times, want 1", calls)
+	}
+}
+
+// A saved patch decodes back to the same three states.
+func TestMonitorUpdateParamsJSONRoundTrip(t *testing.T) {
+	in := `{"name":"n","condition":null,"webhook":{"rotate_secret":true},"email":null,"metadata":{"team":"ops"},"topic":{"include_domains":null,"include_images":false}}`
+	var p MonitorUpdateParams
+	if err := json.Unmarshal([]byte(in), &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Condition.IsNull() || !p.Email.IsNull() || !p.Webhook.IsSet() || p.Webhook.IsNull() || p.Status != nil {
+		t.Fatalf("decoded %+v", p)
+	}
+	out, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != `{"name":"n","condition":null,"topic":{"include_domains":null,"include_images":false},"webhook":{"rotate_secret":true},"email":null,"metadata":{"team":"ops"}}` {
+		t.Fatalf("re-encoded %s", out)
 	}
 }

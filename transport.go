@@ -151,7 +151,10 @@ func (t *transport) attempt(ctx context.Context, method, url string, header http
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return classify(ctx, attemptCtx, timeout, err)
+		// A response arrived, so the request was sent: never retry, whatever the read error looks like.
+		res := classify(ctx, attemptCtx, timeout, err)
+		res.retryable = false
+		return res
 	}
 	return attemptResult{status: resp.StatusCode, header: resp.Header, body: data}
 }
