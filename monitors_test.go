@@ -472,3 +472,108 @@ func TestMonitorServiceRetryFlags(t *testing.T) {
 		})
 	}
 }
+
+// net/http replays a POST carrying an idempotency header on a broken reused connection, outside
+// the SDK's retry rules; the API has no idempotency keys, so Monitor writes refuse those headers.
+func TestMonitorWritesRefuseIdempotencyHeaders(t *testing.T) {
+	for _, h := range []string{"Idempotency-Key", "x-idempotency-key"} {
+		t.Run(h, func(t *testing.T) {
+			c, stub := newMonitorStub(t, 200, monitorFixture(t, "trigger"))
+			_, err := c.Monitors.Trigger(monCtx, "mon_1", WithRequestHeader(h, "k"))
+			var ve *ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("err = %v, want *ValidationError", err)
+			}
+			if n := len(stub.requests()); n != 0 {
+				t.Fatalf("sent %d requests", n)
+			}
+		})
+	}
+	t.Run("client default header", func(t *testing.T) {
+		stub := &monitorStub{}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			stub.mu.Lock()
+			stub.seen = append(stub.seen, monitorSeen{method: r.Method})
+			stub.mu.Unlock()
+			_, _ = io.WriteString(w, monitorFixture(t, "get"))
+		}))
+		t.Cleanup(srv.Close)
+		c := newTestClient(t, srv.URL, WithHeader("Idempotency-Key", "k"))
+		var ve *ValidationError
+		if _, err := c.Monitors.Create(monCtx, MonitorCreateParams{Type: "topic", Topic: &MonitorTopicOptions{Query: "q"}}); !errors.As(err, &ve) {
+			t.Fatalf("create err = %v, want *ValidationError", err)
+		}
+		// Reads are replay-safe and keep working.
+		if _, err := c.Monitors.Get(monCtx, "mon_1"); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		if n := len(stub.requests()); n != 1 {
+			t.Fatalf("sent %d requests, want only the Get", n)
+		}
+	})
+}
+
+func TestMonitorPageOutputSchemaCanBeEmptied(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		page MonitorPageUpdate
+		want string
+	}{
+		{"empty list", MonitorPageUpdate{OutputSchema: Value([]MonitorOutputSchemaField{})}, `{"page":{"output_schema":[]}}`},
+		{"null", MonitorPageUpdate{OutputSchema: Null[[]MonitorOutputSchemaField]()}, `{"page":{"output_schema":null}}`},
+		{"unset", MonitorPageUpdate{URLs: []string{"https://example.com/"}}, `{"page":{"urls":["https://example.com/"]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, stub := newMonitorStub(t, 200, monitorFixture(t, "update_pause"))
+			page := tc.page
+			if _, err := c.Monitors.Update(monCtx, "m", MonitorUpdateParams{Page: &page}); err != nil {
+				t.Fatal(err)
+			}
+			if got := stub.requests()[0].body; got != tc.want {
+				t.Fatalf("body = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// S1 for the whole response: its raw body holds the secret too.
+func TestMonitorResponsePrintsWithoutSecret(t *testing.T) {
+	for _, fx := range []string{"update_add_webhook", "create_topic"} {
+		t.Run(fx, func(t *testing.T) {
+			body := monitorFixture(t, fx)
+			c, _ := newMonitorStub(t, 200, body)
+			var printed []string
+			if fx == "create_topic" {
+				r, err := c.Monitors.Create(monCtx, MonitorCreateParams{Type: "topic", Topic: &MonitorTopicOptions{Query: "q"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				printed = []string{fmt.Sprintf("%v|%+v|%s|%q|%#v", r, *r, *r, *r, *r), fmt.Sprint(r)}
+				if string(r.RawJSON()) != body {
+					t.Fatal("RawJSON changed")
+				}
+			} else {
+				r, err := c.Monitors.Update(monCtx, "mon_1", MonitorUpdateParams{Status: String("paused")})
+				if err != nil {
+					t.Fatal(err)
+				}
+				printed = []string{fmt.Sprintf("%v|%+v|%s|%q|%#v", r, *r, *r, *r, *r), fmt.Sprint(r)}
+				if string(r.RawJSON()) != body {
+					t.Fatal("RawJSON changed")
+				}
+			}
+			const tail = "000G40O40K30E209" // start of the docs test secret used in the fixtures
+			if !strings.Contains(body, tail) && fx == "update_add_webhook" {
+				t.Fatal("fixture does not carry the test secret")
+			}
+			for _, s := range printed {
+				if strings.Contains(s, tail) {
+					t.Fatalf("secret printed: %s", s)
+				}
+				if strings.Contains(s, "123 34") { // the raw bytes as numbers
+					t.Fatalf("raw body printed: %.200s", s)
+				}
+			}
+		})
+	}
+}

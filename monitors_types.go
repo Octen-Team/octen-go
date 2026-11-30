@@ -153,14 +153,19 @@ type MonitorTopicUpdate struct {
 // MarshalJSON leaves out the fields that were not set.
 func (p MonitorTopicUpdate) MarshalJSON() ([]byte, error) { return marshalObject(p) }
 
-// MonitorPageUpdate changes a page monitor; URLs replaces the whole list.
+// MonitorPageUpdate changes a page monitor; URLs replaces the whole list. OutputSchema also
+// replaces the list: Value with an empty slice removes every field.
 type MonitorPageUpdate struct {
-	URLs         []string                   `json:"urls,omitempty"`
-	OutputSchema []MonitorOutputSchemaField `json:"output_schema,omitempty"`
+	URLs         []string                             `json:"urls,omitempty"`
+	OutputSchema Nullable[[]MonitorOutputSchemaField] `json:"output_schema"`
 }
 
-// MonitorWebhookUpdate sets a new URL, or with RotateSecret alone a new signing secret for the
-// current URL; either way the response carries the new secret once.
+// MarshalJSON leaves out the fields that were not set.
+func (p MonitorPageUpdate) MarshalJSON() ([]byte, error) { return marshalObject(p) }
+
+// MonitorWebhookUpdate sets the webhook URL, or with RotateSecret alone a new signing secret. The
+// response carries a secret only when the call adds a webhook or rotates the secret, never when it
+// only changes the URL of an existing one, so keep the stored secret in that case.
 type MonitorWebhookUpdate struct {
 	URL          *string `json:"url,omitempty"`
 	RotateSecret *bool   `json:"rotate_secret,omitempty"`
@@ -205,8 +210,10 @@ func (p MonitorUpdateParams) validate() error {
 				return err
 			}
 		}
-		if err := checkOutputSchema("page.output_schema", pg.OutputSchema); err != nil {
-			return err
+		if fields, ok := pg.OutputSchema.Get(); ok {
+			if err := checkOutputSchema("page.output_schema", fields); err != nil {
+				return err
+			}
 		}
 	}
 	if s := p.Schedule; s != nil {

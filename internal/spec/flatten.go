@@ -141,11 +141,13 @@ func (d *Doc) OperationRefs(method, path string) (request, response string, err 
 	return request, response, nil
 }
 
-// QueryParam is a query parameter of an operation.
+// QueryParam is a query parameter of an operation; Bounds lists minimum and maximum, "" when unset.
 type QueryParam struct {
-	Name string
-	Kind Kind
-	Enum []string
+	Name     string
+	Kind     Kind
+	Enum     []string
+	Required bool
+	Bounds   string
 }
 
 // QueryParams returns the query parameters of method path sorted by name; $ref parameters are resolved.
@@ -173,7 +175,12 @@ func (d *Doc) QueryParams(method, path string) ([]QueryParam, error) {
 		if name == "" || !ok {
 			return nil, fmt.Errorf("spec: %s %s: query parameter %q is not a named scalar", strings.ToUpper(method), path, name)
 		}
-		q := QueryParam{Name: name, Kind: kind}
+		q := QueryParam{Name: name, Kind: kind, Required: p["required"] == true}
+		for _, k := range []string{"minimum", "maximum"} {
+			if b, ok := dig(p, "schema", k).(float64); ok {
+				q.Bounds = strings.TrimSpace(q.Bounds + " " + k + "=" + strconv.FormatFloat(b, 'f', -1, 64))
+			}
+		}
 		if e, ok := dig(p, "schema", "enum").([]any); ok {
 			for _, v := range e {
 				s, _ := v.(string)

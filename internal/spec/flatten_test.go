@@ -388,7 +388,7 @@ func TestDocQueryParams(t *testing.T) {
 	got, err := doc.QueryParams("get", "/monitors/{id}/runs")
 	want := []QueryParam{
 		{Name: "cursor", Kind: KindString},
-		{Name: "limit", Kind: KindInteger},
+		{Name: "limit", Kind: KindInteger, Bounds: "minimum=1 maximum=100"},
 		{Name: "only_changes", Kind: KindBoolean},
 		{Name: "order_by", Kind: KindString, Enum: []string{"time_desc", "time_asc"}},
 		{Name: "status", Kind: KindString, Enum: []string{"queued", "processing", "completed", "skipped", "failed"}},

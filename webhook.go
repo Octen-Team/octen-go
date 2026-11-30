@@ -69,7 +69,9 @@ func VerifyWebhook(body []byte, header http.Header, secret string, opts ...Webho
 		return webhookFailure("malformed X-Octen-Timestamp header")
 	}
 	secs, _ := strconv.ParseInt(timestamp, 10, 64)
-	if age := cfg.now().Sub(time.Unix(secs, 0)); age > cfg.tolerance || -age > cfg.tolerance {
+	// Compare instants: Sub saturates for far-off timestamps and negating the minimum overflows.
+	now, sent := cfg.now(), time.Unix(secs, 0)
+	if sent.Before(now.Add(-cfg.tolerance)) || sent.After(now.Add(cfg.tolerance)) {
 		return webhookFailure("X-Octen-Timestamp is outside the tolerance of " + cfg.tolerance.String())
 	}
 	hexSig, ok := strings.CutPrefix(signature, "sha256=")

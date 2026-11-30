@@ -1,6 +1,9 @@
 package octen
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -120,6 +123,20 @@ func TestVerifyWebhook(t *testing.T) {
 			h.Set("X-Octen-Timestamp", ts)
 			wantRejected(t, v, VerifyWebhook(body, h, v.Secret, at(v, 0)), "timestamp")
 		}
+	})
+	// A far-future timestamp must not overflow the age computation into a pass.
+	t.Run("far-future timestamp with a valid signature", func(t *testing.T) {
+		key, err := webhookKey(v.Secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts := "999999999999"
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(ts + "." + v.Body))
+		h := vectorHeader(v)
+		h.Set("X-Octen-Timestamp", ts)
+		h.Set("X-Octen-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		wantRejected(t, v, VerifyWebhook(body, h, v.Secret, at(v, 0)), "timestamp")
 	})
 	t.Run("non-ASCII signature", func(t *testing.T) {
 		h := vectorHeader(v)

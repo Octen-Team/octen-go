@@ -77,6 +77,14 @@ func (t *transport) send(ctx context.Context, method, path string, query url.Val
 		target += "?" + query.Encode()
 	}
 	header := t.buildHeaders(extra, body != nil)
+	if nonIdempotent {
+		// net/http replays a request with either header on a broken reused connection, outside these rules.
+		for _, h := range []string{"Idempotency-Key", "X-Idempotency-Key"} {
+			if _, ok := header[h]; ok {
+				return nil, &ValidationError{Field: h, Message: h + " can't be sent on this call: the API has no idempotency keys and net/http could resend the request."}
+			}
+		}
+	}
 
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {

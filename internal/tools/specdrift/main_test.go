@@ -344,3 +344,33 @@ func TestMonitorChangesAreDrift(t *testing.T) {
 		t.Errorf("new query parameter: exit %d; stderr: %s", code, errOut)
 	}
 }
+
+// Request bodies and query limits are matched by operation, so a removed or added body is drift.
+func TestMonitorOperationShapeChangesAreDrift(t *testing.T) {
+	op := func(doc map[string]any, path, method string) map[string]any {
+		return doc["paths"].(map[string]any)[path].(map[string]any)[method].(map[string]any)
+	}
+	removedBody := editedDoc(t, func(doc map[string]any) { delete(op(doc, "/monitors/{id}", "patch"), "requestBody") })
+	code, _, errOut := runWith(t, removedBody, snapshotPath)
+	if code != 1 || !strings.Contains(errOut, "PATCH /monitors/{id} request") {
+		t.Errorf("removed body: exit %d; stderr: %s", code, errOut)
+	}
+	addedBody := editedDoc(t, func(doc map[string]any) {
+		op(doc, "/monitors/{id}/trigger", "post")["requestBody"] = map[string]any{"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MonitorSchedule"}}}}
+	})
+	code, _, errOut = runWith(t, addedBody, snapshotPath)
+	if code != 1 || !strings.Contains(errOut, "POST /monitors/{id}/trigger request") {
+		t.Errorf("added body: exit %d; stderr: %s", code, errOut)
+	}
+	lowered := editedDoc(t, func(doc map[string]any) {
+		for _, p := range op(doc, "/monitors/{id}/events", "get")["parameters"].([]any) {
+			if m, _ := p.(map[string]any); m["name"] == "limit" {
+				m["schema"].(map[string]any)["maximum"] = 10
+			}
+		}
+	})
+	code, _, errOut = runWith(t, lowered, snapshotPath)
+	if code != 1 || !strings.Contains(errOut, "GET /monitors/{id}/events query parameters changed") {
+		t.Errorf("lowered limit: exit %d; stderr: %s", code, errOut)
+	}
+}

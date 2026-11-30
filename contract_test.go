@@ -173,6 +173,10 @@ func TestContractQueryParams(t *testing.T) {
 			got = append(got, q)
 		}
 		sort.Slice(got, func(i, j int) bool { return got[i].Name < got[j].Name })
+		// Required and Bounds are value limits for spec-drift; the SDK checks the bounds itself.
+		for i := range want {
+			want[i].Required, want[i].Bounds = false, ""
+		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("GET %s query:\n sdk  %+v\n spec %+v", c.path, got, want)
 		}

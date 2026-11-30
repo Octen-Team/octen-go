@@ -118,9 +118,26 @@ func run(getenv func(string) string, stdout, stderr io.Writer) (code int) {
 	}
 
 	var diffs []string
-	for i, snap := range snapshot {
-		for _, d := range compare(snap, live[i]) {
+	key := func(f flatSchema) string { return f.name + " " + f.side.String() }
+	liveByKey := map[string]flatSchema{}
+	for _, l := range live {
+		liveByKey[key(l)] = l
+	}
+	seen := map[string]bool{}
+	for _, snap := range snapshot {
+		seen[key(snap)] = true
+		l, ok := liveByKey[key(snap)]
+		if !ok {
+			diffs = append(diffs, key(snap)+": removed from live spec")
+			continue
+		}
+		for _, d := range compare(snap, l) {
 			diffs = append(diffs, fmt.Sprintf("%s %s%s", snap.name, snap.side, d))
+		}
+	}
+	for _, l := range live {
+		if !seen[key(l)] {
+			diffs = append(diffs, key(l)+": added in live spec")
 		}
 	}
 	for i, lc := range localChecks {

@@ -1,6 +1,9 @@
 package octen
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // MonitorCreateResponse is the response of MonitorsService.Create.
 type MonitorCreateResponse struct {
@@ -16,6 +19,20 @@ type MonitorCreateResponse struct {
 func (r *MonitorCreateResponse) RawJSON() []byte { return r.raw }
 
 func (r *MonitorCreateResponse) setRaw(b []byte) { r.raw = b }
+
+// String and GoString leave out the raw body, which holds an unmasked webhook secret.
+func (r MonitorCreateResponse) String() string {
+	type plain MonitorCreateResponse
+	r.raw = nil
+	return fmt.Sprintf("%+v", plain(r))
+}
+
+// GoString is String for the %#v verb.
+func (r MonitorCreateResponse) GoString() string {
+	type plain MonitorCreateResponse
+	r.raw = nil
+	return fmt.Sprintf("%#v", plain(r))
+}
 
 // MonitorCreateData is the monitor created by Create; FirstRunID is the run started right away.
 type MonitorCreateData struct {
@@ -107,7 +124,8 @@ func (r *MonitorListResponse) RawJSON() []byte { return r.raw }
 
 func (r *MonitorListResponse) setRaw(b []byte) { r.raw = b }
 
-// MonitorListData is one page of monitors; NextCursor is empty on the last page.
+// MonitorListData is one page of monitors. With cursor pagination NextCursor is empty on the last
+// page; with PageNo it is always empty and Total counts the matching monitors.
 type MonitorListData struct {
 	Monitors   []MonitorListItem `json:"monitors,omitempty"`
 	NextCursor string            `json:"next_cursor,omitempty"`
@@ -190,6 +208,20 @@ type MonitorUpdateResponse struct {
 func (r *MonitorUpdateResponse) RawJSON() []byte { return r.raw }
 
 func (r *MonitorUpdateResponse) setRaw(b []byte) { r.raw = b }
+
+// String and GoString leave out the raw body, which holds an unmasked webhook secret.
+func (r MonitorUpdateResponse) String() string {
+	type plain MonitorUpdateResponse
+	r.raw = nil
+	return fmt.Sprintf("%+v", plain(r))
+}
+
+// GoString is String for the %#v verb.
+func (r MonitorUpdateResponse) GoString() string {
+	type plain MonitorUpdateResponse
+	r.raw = nil
+	return fmt.Sprintf("%#v", plain(r))
+}
 
 // MonitorUpdateData is the monitor after Update.
 type MonitorUpdateData struct {
