@@ -274,3 +274,40 @@ func Example_errorHandling() {
 	// api error: 401 invalid api key req-7
 	// timeout after 50ms
 }
+
+func ExampleMonitorsService_Create() {
+	srv := fakeAPI(200, `{"code":0,"request_id":"req-m","data":{"monitor_id":"mon_1","type":"topic","status":"active","first_run_id":"run_1"}}`)
+	defer srv.Close()
+	client := newExampleClient(srv)
+
+	resp, err := client.Monitors.Create(context.Background(), octen.MonitorCreateParams{
+		Type:      "topic",
+		Topic:     &octen.MonitorTopicOptions{Query: "solid-state battery breakthroughs"},
+		Condition: octen.String("a substantive new development"),
+		Schedule:  &octen.MonitorSchedule{Interval: octen.String("1d")},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(resp.Data.MonitorID, resp.Data.Status, resp.Data.FirstRunID)
+	// Output: mon_1 active run_1
+}
+
+func ExampleMonitorsService_Update() {
+	srv := fakeAPI(200, `{"code":0,"request_id":"req-u","data":{"monitor_id":"mon_1","status":"paused"}}`)
+	defer srv.Close()
+	client := newExampleClient(srv)
+
+	// Pause the monitor and remove its condition; fields left unset are not changed.
+	resp, err := client.Monitors.Update(context.Background(), "mon_1", octen.MonitorUpdateParams{
+		Status:    octen.String("paused"),
+		Condition: octen.Null[string](),
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println(resp.Data.Status)
+	// Output: paused
+}

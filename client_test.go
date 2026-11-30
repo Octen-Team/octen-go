@@ -208,6 +208,42 @@ var endpointCalls = []endpointCall{
 		_, err := c.VLEmbedding.Create(context.Background(), p, o...)
 		return err
 	}},
+	{"/monitors", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.Create(context.Background(), MonitorCreateParams{Type: "topic", Topic: &MonitorTopicOptions{Query: "q"}}, o...)
+		return err
+	}},
+	{"/monitors", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.List(context.Background(), MonitorListParams{}, o...)
+		return err
+	}},
+	{"/monitors/mon_1", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.Get(context.Background(), "mon_1", o...)
+		return err
+	}},
+	{"/monitors/mon_1", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.Update(context.Background(), "mon_1", MonitorUpdateParams{Status: String("paused")}, o...)
+		return err
+	}},
+	{"/monitors/mon_1", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.Delete(context.Background(), "mon_1", o...)
+		return err
+	}},
+	{"/monitors/mon_1/trigger", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.Trigger(context.Background(), "mon_1", o...)
+		return err
+	}},
+	{"/monitors/mon_1/runs", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.ListRuns(context.Background(), "mon_1", MonitorListRunsParams{}, o...)
+		return err
+	}},
+	{"/monitors/mon_1/runs/run_1", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.GetRun(context.Background(), "mon_1", "run_1", o...)
+		return err
+	}},
+	{"/monitors/mon_1/events", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.Monitors.ListEvents(context.Background(), "mon_1", MonitorListEventsParams{}, o...)
+		return err
+	}},
 }
 
 // The effective per-attempt timeout is read off the request context deadline, which the

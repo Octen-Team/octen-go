@@ -29,6 +29,13 @@ var endpoints = []string{
 
 // localCheck reads a request value that Flatten ignores (counts, lengths, ranges, descriptions)
 // but the SDK relies on, so it is compared separately.
+// monitorOps are compared by operation, since several share a path; GET ones also by query parameters.
+var monitorOps = []struct{ method, path string }{
+	{"post", "/monitors"}, {"get", "/monitors"}, {"get", "/monitors/{id}"}, {"patch", "/monitors/{id}"},
+	{"delete", "/monitors/{id}"}, {"post", "/monitors/{id}/trigger"}, {"get", "/monitors/{id}/runs"},
+	{"get", "/monitors/{id}/runs/{run_id}"}, {"get", "/monitors/{id}/events"},
+}
+
 type localCheck struct {
 	path, property, what, why string
 	read                      func(doc *spec.Doc, schema string) (string, error)
@@ -122,6 +129,12 @@ func run(getenv func(string) string, stdout, stderr io.Writer) (code int) {
 				lc.path, lc.property, lc.what, snapValues[i], liveValues[i], lc.why))
 		}
 	}
+	for i := len(localChecks); i < len(snapValues); i++ {
+		if snapValues[i] != liveValues[i] {
+			diffs = append(diffs, fmt.Sprintf("%s query parameters changed (snapshot %s, live %s); the SDK sends them from typed params",
+				queryLabels[i-len(localChecks)], snapValues[i], liveValues[i]))
+		}
+	}
 	if len(diffs) == 0 {
 		fmt.Fprintf(stdout, "No drift: %d request/response schemas match the snapshot.\n", len(snapshot))
 		return 0
@@ -192,6 +205,32 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 			out = append(out, flatSchema{path, s.side, obj})
 		}
 	}
+	for _, op := range monitorOps {
+		req, res, err := doc.OperationRefs(op.method, op.path)
+		if err != nil {
+			return nil, nil, err
+		}
+		name := strings.ToUpper(op.method) + " " + op.path
+		for _, s := range []struct {
+			name string
+			side spec.Side
+		}{{req, spec.Request}, {res, spec.Response}} {
+			if s.name == "" {
+				continue
+			}
+			obj, err := spec.Flatten(doc, s.name, s.side)
+			if err != nil {
+				return nil, nil, err
+			}
+			out = append(out, flatSchema{name, s.side, obj})
+		}
+	}
+	payload, err := spec.Flatten(doc, "MonitorWebhookPayload", spec.Response)
+	if err != nil {
+		return nil, nil, err
+	}
+	out = append(out, flatSchema{"webhook payload", spec.Response, payload})
+
 	var values []string
 	for _, lc := range localChecks {
 		req, _, err := doc.PostRefs(lc.path)
@@ -204,8 +243,25 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 		}
 		values = append(values, v)
 	}
+	for _, label := range queryLabels {
+		params, err := doc.QueryParams("get", strings.TrimPrefix(label, "GET "))
+		if err != nil {
+			return nil, nil, err
+		}
+		values = append(values, fmt.Sprintf("%+v", params))
+	}
 	return out, values, nil
 }
+
+var queryLabels = func() []string {
+	var out []string
+	for _, op := range monitorOps {
+		if op.method == "get" {
+			out = append(out, "GET "+op.path)
+		}
+	}
+	return out
+}()
 
 // compare reports how live differs from snapshot. Diff is not symmetric (it only flags a
 // nullable spec field the SDK cannot hold), so the reverse direction and a deep comparison back it up.

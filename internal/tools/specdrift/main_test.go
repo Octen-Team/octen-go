@@ -51,8 +51,8 @@ func TestIdenticalSpecsExitZero(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, errOut)
 	}
-	if !strings.Contains(out, "26 request/response schemas") {
-		t.Errorf("stdout = %q, want the count of 26 compared schemas", out)
+	if !strings.Contains(out, "38 request/response schemas") {
+		t.Errorf("stdout = %q, want the count of 38 compared schemas", out)
 	}
 }
 
@@ -293,5 +293,54 @@ func TestExtractLocalCheckChangeIsDrift(t *testing.T) {
 	live := edited(t, "ExtractRequest", func(p map[string]any) { delete(p, "timeout") })
 	if code, _, errOut := runWith(t, live, snapshotPath); code != 2 {
 		t.Errorf("timeout removed: exit %d, want 2; stderr: %s", code, errOut)
+	}
+}
+
+// editedDoc writes a copy of the snapshot after change has edited the whole document.
+func editedDoc(t *testing.T, change func(doc map[string]any)) string {
+	t.Helper()
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	change(doc)
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeFile(t, string(out))
+}
+
+func TestMonitorChangesAreDrift(t *testing.T) {
+	for schema, want := range map[string]string{
+		"MonitorCreateRequest":  "POST /monitors request",
+		"MonitorUpdateRequest":  "PATCH /monitors/{id} request",
+		"MonitorListItem":       "GET /monitors response",
+		"MonitorEvent":          "GET /monitors/{id}/events response",
+		"MonitorWebhookPayload": "webhook payload response",
+	} {
+		code, _, errOut := runWith(t, mutated(t, schema), snapshotPath)
+		if code != 1 || !strings.Contains(errOut, want) || !strings.Contains(errOut, "brand_new_field") {
+			t.Errorf("%s: exit %d, want 1 naming %q; stderr: %s", schema, code, want, errOut)
+		}
+	}
+	// A field change value narrowed from string, number or boolean to string.
+	narrowed := edited(t, "MonitorFieldChange", func(props map[string]any) { props["current"].(map[string]any)["type"] = "string" })
+	code, _, errOut := runWith(t, narrowed, snapshotPath)
+	if code != 1 || !strings.Contains(errOut, "changed{*}.current: scalar types mismatch") {
+		t.Errorf("narrowed scalar union: exit %d; stderr: %s", code, errOut)
+	}
+	// A new query parameter on a list operation.
+	withParam := editedDoc(t, func(doc map[string]any) {
+		op := doc["paths"].(map[string]any)["/monitors/{id}/runs"].(map[string]any)["get"].(map[string]any)
+		op["parameters"] = append(op["parameters"].([]any), map[string]any{"name": "since", "in": "query", "schema": map[string]any{"type": "string"}})
+	})
+	code, _, errOut = runWith(t, withParam, snapshotPath)
+	if code != 1 || !strings.Contains(errOut, "GET /monitors/{id}/runs query parameters changed") || !strings.Contains(errOut, "since") {
+		t.Errorf("new query parameter: exit %d; stderr: %s", code, errOut)
 	}
 }

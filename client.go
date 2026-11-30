@@ -37,6 +37,8 @@ type Client struct {
 	Embedding *EmbeddingService
 	// VLEmbedding serves the VL Embedding endpoint (1 to 20 text, image or video items per call).
 	VLEmbedding *VLEmbeddingService
+	// Monitors serves the Monitor API: monitors that watch a search topic or web pages on a schedule.
+	Monitors *MonitorsService
 }
 
 // NewClient builds a client from the options. Invalid configuration, or a missing API key,
@@ -75,6 +77,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		Extract:      &ExtractService{c: c},
 		Embedding:    &EmbeddingService{c: c},
 		VLEmbedding:  &VLEmbeddingService{c: c},
+		Monitors:     &MonitorsService{c: c},
 	}, nil
 }
 

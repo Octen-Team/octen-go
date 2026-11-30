@@ -14,27 +14,62 @@ import (
 
 type contractCase struct {
 	path    string
-	reqName string
+	reqName string // "" when the operation has no request body
 	req     reflect.Type
 	resName string
 	res     reflect.Type
+	method  string // lower case as in the spec; "" means post
+	called  string // the path endpointCalls requests; "" means path
+}
+
+func (c contractCase) httpMethod() string {
+	if c.method == "" {
+		return "post"
+	}
+	return c.method
+}
+
+func (c contractCase) calledPath() string {
+	if c.called == "" {
+		return c.path
+	}
+	return c.called
 }
 
 var contractCases = []contractCase{
-	{"/search", "SearchRequest", reflect.TypeOf(SearchParams{}), "SearchResponse", reflect.TypeOf(SearchResponse{})},
-	{"/broad-search", "BroadSearchRequest", reflect.TypeOf(BroadSearchParams{}), "BroadSearchResponse", reflect.TypeOf(BroadSearchResponse{})},
-	{"/news-search", "NewsSearchRequest", reflect.TypeOf(NewsSearchParams{}), "NewsSearchResponse", reflect.TypeOf(NewsSearchResponse{})},
-	{"/business-search", "BusinessSearchRequest", reflect.TypeOf(BusinessSearchParams{}), "BusinessSearchResponse", reflect.TypeOf(BusinessSearchResponse{})},
-	{"/pulse-search", "PulseSearchRequest", reflect.TypeOf(PulseSearchParams{}), "PulseSearchResponse", reflect.TypeOf(PulseSearchResponse{})},
-	{"/place-search", "PlaceSearchRequest", reflect.TypeOf(PlaceSearchParams{}), "PlaceSearchResponse", reflect.TypeOf(PlaceSearchResponse{})},
+	{"/search", "SearchRequest", reflect.TypeOf(SearchParams{}), "SearchResponse", reflect.TypeOf(SearchResponse{}), "", ""},
+	{"/broad-search", "BroadSearchRequest", reflect.TypeOf(BroadSearchParams{}), "BroadSearchResponse", reflect.TypeOf(BroadSearchResponse{}), "", ""},
+	{"/news-search", "NewsSearchRequest", reflect.TypeOf(NewsSearchParams{}), "NewsSearchResponse", reflect.TypeOf(NewsSearchResponse{}), "", ""},
+	{"/business-search", "BusinessSearchRequest", reflect.TypeOf(BusinessSearchParams{}), "BusinessSearchResponse", reflect.TypeOf(BusinessSearchResponse{}), "", ""},
+	{"/pulse-search", "PulseSearchRequest", reflect.TypeOf(PulseSearchParams{}), "PulseSearchResponse", reflect.TypeOf(PulseSearchResponse{}), "", ""},
+	{"/place-search", "PlaceSearchRequest", reflect.TypeOf(PlaceSearchParams{}), "PlaceSearchResponse", reflect.TypeOf(PlaceSearchResponse{}), "", ""},
 	// The reference serves Web Search Premier with the same schemas as /search.
-	{"/search-premier", "SearchRequest", reflect.TypeOf(SearchParams{}), "SearchResponse", reflect.TypeOf(SearchResponse{})},
-	{"/image-search", "ImageSearchRequest", reflect.TypeOf(ImageSearchParams{}), "ImageSearchResponse", reflect.TypeOf(ImageSearchResponse{})},
-	{"/video-search", "VideoSearchRequest", reflect.TypeOf(VideoSearchParams{}), "VideoSearchResponse", reflect.TypeOf(VideoSearchResponse{})},
-	{"/design-search", "DesignSearchRequest", reflect.TypeOf(DesignSearchParams{}), "DesignSearchResponse", reflect.TypeOf(DesignSearchResponse{})},
-	{"/extract", "ExtractRequest", reflect.TypeOf(ExtractParams{}), "ExtractResponse", reflect.TypeOf(ExtractResponse{})},
-	{"/embedding", "EmbeddingRequest", reflect.TypeOf(EmbeddingParams{}), "EmbeddingResponse", reflect.TypeOf(EmbeddingResponse{})},
-	{"/vl-embedding", "VLEmbeddingRequest", reflect.TypeOf(VLEmbeddingParams{}), "VLEmbeddingResponse", reflect.TypeOf(VLEmbeddingResponse{})},
+	{"/search-premier", "SearchRequest", reflect.TypeOf(SearchParams{}), "SearchResponse", reflect.TypeOf(SearchResponse{}), "", ""},
+	{"/image-search", "ImageSearchRequest", reflect.TypeOf(ImageSearchParams{}), "ImageSearchResponse", reflect.TypeOf(ImageSearchResponse{}), "", ""},
+	{"/video-search", "VideoSearchRequest", reflect.TypeOf(VideoSearchParams{}), "VideoSearchResponse", reflect.TypeOf(VideoSearchResponse{}), "", ""},
+	{"/design-search", "DesignSearchRequest", reflect.TypeOf(DesignSearchParams{}), "DesignSearchResponse", reflect.TypeOf(DesignSearchResponse{}), "", ""},
+	{"/extract", "ExtractRequest", reflect.TypeOf(ExtractParams{}), "ExtractResponse", reflect.TypeOf(ExtractResponse{}), "", ""},
+	{"/embedding", "EmbeddingRequest", reflect.TypeOf(EmbeddingParams{}), "EmbeddingResponse", reflect.TypeOf(EmbeddingResponse{}), "", ""},
+	{"/vl-embedding", "VLEmbeddingRequest", reflect.TypeOf(VLEmbeddingParams{}), "VLEmbeddingResponse", reflect.TypeOf(VLEmbeddingResponse{}), "", ""},
+	{"/monitors", "MonitorCreateRequest", reflect.TypeOf(MonitorCreateParams{}), "MonitorCreateResponse", reflect.TypeOf(MonitorCreateResponse{}), "post", ""},
+	{"/monitors", "", nil, "MonitorListResponse", reflect.TypeOf(MonitorListResponse{}), "get", ""},
+	{"/monitors/{id}", "", nil, "MonitorGetResponse", reflect.TypeOf(MonitorGetResponse{}), "get", "/monitors/mon_1"},
+	{"/monitors/{id}", "MonitorUpdateRequest", reflect.TypeOf(MonitorUpdateParams{}), "MonitorUpdateResponse", reflect.TypeOf(MonitorUpdateResponse{}), "patch", "/monitors/mon_1"},
+	{"/monitors/{id}", "", nil, "MonitorDeleteResponse", reflect.TypeOf(MonitorDeleteResponse{}), "delete", "/monitors/mon_1"},
+	{"/monitors/{id}/trigger", "", nil, "MonitorTriggerResponse", reflect.TypeOf(MonitorTriggerResponse{}), "post", "/monitors/mon_1/trigger"},
+	{"/monitors/{id}/runs", "", nil, "MonitorRunListResponse", reflect.TypeOf(MonitorRunListResponse{}), "get", "/monitors/mon_1/runs"},
+	{"/monitors/{id}/runs/{run_id}", "", nil, "MonitorRunResponse", reflect.TypeOf(MonitorRunResponse{}), "get", "/monitors/mon_1/runs/run_1"},
+	{"/monitors/{id}/events", "", nil, "MonitorEventListResponse", reflect.TypeOf(MonitorEventListResponse{}), "get", "/monitors/mon_1/events"},
+}
+
+// queryCases ties each query params type to its GET operation.
+var queryCases = []struct {
+	path   string
+	params reflect.Type
+}{
+	{"/monitors", reflect.TypeOf(MonitorListParams{})},
+	{"/monitors/{id}/runs", reflect.TypeOf(MonitorListRunsParams{})},
+	{"/monitors/{id}/events", reflect.TypeOf(MonitorListEventsParams{})},
 }
 
 // goUnion describes a Go type that decodes a discriminated OpenAPI oneOf.
@@ -77,7 +112,7 @@ func loadKnownDiffs(t *testing.T) []spec.KnownDiff {
 func TestContract(t *testing.T) {
 	doc := loadContractDoc(t)
 	known := loadKnownDiffs(t)
-	check := func(t *testing.T, name string, typ reflect.Type, side spec.Side) {
+	check := func(t *testing.T, name string, typ reflect.Type, side spec.Side, envelope bool) {
 		flat, err := spec.Flatten(doc, name, side)
 		if err != nil {
 			t.Fatal(err)
@@ -85,7 +120,7 @@ func TestContract(t *testing.T) {
 		d := &describer{side: side}
 		sdk := d.object(typ, name, nil)
 		problems := append(d.problems, spec.ApplyKnownDiffs(name, spec.Diff(sdk, flat, side), known)...)
-		if side == spec.Response {
+		if envelope {
 			problems = append(problems, checkEnvelope(doc, name, typ)...)
 		}
 		for _, p := range problems {
@@ -93,8 +128,54 @@ func TestContract(t *testing.T) {
 		}
 	}
 	for _, c := range contractCases {
-		t.Run(c.reqName, func(t *testing.T) { check(t, c.reqName, c.req, spec.Request) })
-		t.Run(c.resName, func(t *testing.T) { check(t, c.resName, c.res, spec.Response) })
+		if c.reqName != "" {
+			t.Run(c.reqName, func(t *testing.T) { check(t, c.reqName, c.req, spec.Request, false) })
+		}
+		t.Run(c.resName, func(t *testing.T) { check(t, c.resName, c.res, spec.Response, true) })
+	}
+	// The webhook payload is not an API response, so it has no envelope.
+	t.Run("MonitorWebhookPayload", func(t *testing.T) {
+		check(t, "MonitorWebhookPayload", reflect.TypeOf(MonitorWebhookPayload{}), spec.Response, false)
+	})
+}
+
+// TestContractQueryParams compares the url tags of each query params type with the operation's parameters.
+func TestContractQueryParams(t *testing.T) {
+	doc := loadContractDoc(t)
+	for _, c := range queryCases {
+		want, err := doc.QueryParams("get", c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []spec.QueryParam{}
+		for i := 0; i < c.params.NumField(); i++ {
+			f := c.params.Field(i)
+			name := f.Tag.Get("url")
+			if f.Type.Kind() != reflect.Ptr || name == "" {
+				t.Errorf("%s.%s: query fields must be pointers with a url tag", c.params, f.Name)
+				continue
+			}
+			if want := goFieldName(name); f.Name != want {
+				t.Errorf("%s.%s: Go field is %s, want %s", c.params, name, f.Name, want)
+			}
+			q := spec.QueryParam{Name: name}
+			switch f.Type.Elem().Kind() {
+			case reflect.String:
+				q.Kind = spec.KindString
+			case reflect.Int:
+				q.Kind = spec.KindInteger
+			case reflect.Bool:
+				q.Kind = spec.KindBoolean
+			}
+			if e, ok := f.Tag.Lookup("enum"); ok {
+				q.Enum = strings.Split(e, ",")
+			}
+			got = append(got, q)
+		}
+		sort.Slice(got, func(i, j int) bool { return got[i].Name < got[j].Name })
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("GET %s query:\n sdk  %+v\n spec %+v", c.path, got, want)
+		}
 	}
 }
 
@@ -102,13 +183,13 @@ func TestContract(t *testing.T) {
 func TestEndpointPaths(t *testing.T) {
 	doc := loadContractDoc(t)
 	for _, c := range contractCases {
-		req, res, err := doc.PostRefs(c.path)
+		req, res, err := doc.OperationRefs(c.httpMethod(), c.path)
 		if err != nil {
 			t.Errorf("%s: %v", c.path, err)
 			continue
 		}
 		if req != c.reqName || res != c.resName {
-			t.Errorf("%s: snapshot refs %s / %s, test compares %s / %s", c.path, req, res, c.reqName, c.resName)
+			t.Errorf("%s %s: snapshot refs %s / %s, test compares %s / %s", c.httpMethod(), c.path, req, res, c.reqName, c.resName)
 		}
 	}
 }
@@ -119,6 +200,7 @@ func TestKnownDiffsRootsAreCompared(t *testing.T) {
 	for _, c := range contractCases {
 		compared[c.reqName], compared[c.resName] = true, true
 	}
+	compared["MonitorWebhookPayload"] = true
 	known := loadKnownDiffs(t)
 	if len(known) == 0 {
 		t.Fatal("known_diffs.json is empty; the stale-entry check would be vacuous")
@@ -197,17 +279,31 @@ func (d *describer) object(t reflect.Type, path string, stack []reflect.Type) *s
 			d.fail(p, "Go field is %s, want %s", f.Name, want)
 		}
 		omitempty := hasOption(opts, "omitempty")
+		if elem, ok := nullableElem(f.Type); ok {
+			// Nullable fields are left out when unset by the MarshalJSON of the struct holding them.
+			if d.side == spec.Response {
+				d.fail(p, "Nullable is for request fields only")
+			}
+			if !hasMarshalJSON(t) {
+				d.fail(p, "struct with Nullable fields needs a MarshalJSON that leaves unset ones out")
+			}
+			enum, hasEnum := f.Tag.Lookup("enum")
+			s := d.schema(elem, p, enum, hasEnum, stack)
+			s.Nullable = true
+			obj.Properties[name] = s
+			continue
+		}
 		if d.side == spec.Request {
 			// A slice without omitempty is a required array; a forgotten omitempty on an
 			// optional slice then shows up as a required mismatch against the spec.
 			switch k := f.Type.Kind(); {
 			case k == reflect.Ptr && !omitempty:
 				d.fail(p, "optional request field needs omitempty")
-			case k == reflect.Slice && !omitempty:
+			case (k == reflect.Slice || k == reflect.Map) && !omitempty:
 				obj.Required = append(obj.Required, name)
-			case k != reflect.Ptr && k != reflect.Slice && omitempty:
-				d.fail(p, "optional request field must be a pointer or a slice")
-			case k != reflect.Ptr && k != reflect.Slice:
+			case k != reflect.Ptr && k != reflect.Slice && k != reflect.Map && omitempty:
+				d.fail(p, "optional request field must be a pointer, a slice or a map")
+			case k != reflect.Ptr && k != reflect.Slice && k != reflect.Map:
 				obj.Required = append(obj.Required, name)
 			}
 		}
@@ -261,7 +357,12 @@ func (d *describer) schema(t reflect.Type, path, enum string, hasEnum bool, stac
 		if t.Key().Kind() != reflect.String {
 			d.fail(path, "map keys must be strings")
 		}
-		s.Kind, s.Nullable, s.Object = spec.KindObject, true, &spec.Object{FreeForm: true}
+		// map[string]any is a free-form object; a map with typed values is a typed map.
+		if t.Elem().Kind() == reflect.Interface {
+			s.Kind, s.Nullable, s.Object = spec.KindObject, true, &spec.Object{FreeForm: true}
+		} else {
+			s.Kind, s.Nullable, s.Values = spec.KindMap, true, d.schema(t.Elem(), path+"{*}", "", false, stack)
+		}
 	case reflect.Struct:
 		s.Kind, s.Object = spec.KindObject, d.object(t, path, stack)
 	default:
@@ -272,6 +373,23 @@ func (d *describer) schema(t reflect.Type, path, enum string, hasEnum bool, stac
 		d.fail(path, "enum tag on a %s field", t)
 	}
 	return s
+}
+
+// nullableElem reports the type a Nullable[T] carries.
+func nullableElem(t reflect.Type) (reflect.Type, bool) {
+	if t.Kind() != reflect.Struct {
+		return nil, false
+	}
+	n, ok := reflect.Zero(t).Interface().(interface{ nullableElem() reflect.Type })
+	if !ok {
+		return nil, false
+	}
+	return n.nullableElem(), true
+}
+
+func hasMarshalJSON(t reflect.Type) bool {
+	_, ok := t.MethodByName("MarshalJSON")
+	return ok
 }
 
 func (d *describer) noEnum(path string, hasEnum bool) {
@@ -321,7 +439,9 @@ func checkEnvelope(doc *spec.Doc, name string, typ reflect.Type) []string {
 	for _, w := range want {
 		f, ok := typ.FieldByName(w.field)
 		if !ok {
-			out = append(out, fmt.Sprintf("%s: envelope field %s missing", name, w.field))
+			if w.ref == "" || doc.HasProperty(name, w.ref) {
+				out = append(out, fmt.Sprintf("%s: envelope field %s missing", name, w.field))
+			}
 			continue
 		}
 		if got := f.Tag.Get("json"); got != w.tag {
@@ -333,9 +453,16 @@ func checkEnvelope(doc *spec.Doc, name string, typ reflect.Type) []string {
 			}
 			continue
 		}
+		// Monitor responses have no meta, and some declare data inline instead of by $ref.
+		if !doc.HasProperty(name, w.ref) {
+			out = append(out, fmt.Sprintf("%s.%s: the spec has no %q", name, w.field, w.ref))
+			continue
+		}
 		ref, err := doc.PropertyRef(name, w.ref)
 		if err != nil {
-			out = append(out, fmt.Sprintf("%s.%s: %v", name, w.field, err))
+			if f.Type.Kind() != reflect.Ptr || f.Type.Elem().Kind() != reflect.Struct {
+				out = append(out, fmt.Sprintf("%s.%s: type %s, want a pointer to a struct", name, w.field, f.Type))
+			}
 			continue
 		}
 		if f.Type.Kind() != reflect.Ptr || f.Type.Elem().Name() != ref {
@@ -372,7 +499,7 @@ func TestDescriberShapeRules(t *testing.T) {
 		want []string
 	}{
 		{reflect.TypeOf(badReq{}), spec.Request, []string{
-			"R.query: optional request field must be a pointer or a slice",
+			"R.query: optional request field must be a pointer, a slice or a map",
 			"R.count: optional request field needs omitempty",
 			"R.mode: enum tag on a int field",
 			"R.right_name: Go field is WrongName, want RightName",
@@ -424,11 +551,11 @@ func TestContractCoversEverySDKMethod(t *testing.T) {
 		}
 	}
 	for _, r := range rec.requests() {
-		called[r.path] = true
+		called[strings.ToLower(r.method)+" "+r.path] = true
 	}
 	listed := map[string]bool{}
 	for _, cc := range contractCases {
-		listed[cc.path] = true
+		listed[cc.httpMethod()+" "+cc.calledPath()] = true
 	}
 	if !reflect.DeepEqual(called, listed) {
 		t.Fatalf("paths the SDK calls %v differ from contractCases %v", called, listed)
