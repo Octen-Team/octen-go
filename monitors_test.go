@@ -540,37 +540,44 @@ func TestMonitorPageOutputSchemaCanBeEmptied(t *testing.T) {
 
 // S1 for the whole response: its raw body holds the secret too.
 func TestMonitorResponsePrintsWithoutSecret(t *testing.T) {
-	for _, fx := range []string{"update_add_webhook", "create_topic"} {
-		t.Run(fx, func(t *testing.T) {
-			body := monitorFixture(t, fx)
+	const secret = "octen_whsec_000G40O40K30E209185GO38E1S8124GJ2GAHC5OO34D1M70T3OFG"
+	const tail = "000G40O40K30E209" // start of the docs test secret used in the fixtures
+	// The create sample has no webhook, so one with the test secret is added.
+	create := strings.Replace(monitorFixture(t, "create_topic"), `"data":{`, `"data":{"webhook":{"url":"https://a.com/h","secret":"`+secret+`"},`, 1)
+	bodies := map[string]string{"create": create, "update": monitorFixture(t, "update_add_webhook")}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(body, tail) {
+				t.Fatal("body does not carry the test secret")
+			}
 			c, _ := newMonitorStub(t, 200, body)
 			var printed []string
-			if fx == "create_topic" {
+			var raw []byte
+			if name == "create" {
 				r, err := c.Monitors.Create(monCtx, MonitorCreateParams{Type: "topic", Topic: &MonitorTopicOptions{Query: "q"}})
 				if err != nil {
 					t.Fatal(err)
 				}
-				printed = []string{fmt.Sprintf("%v|%+v|%s|%q|%#v", r, *r, *r, *r, *r), fmt.Sprint(r)}
-				if string(r.RawJSON()) != body {
-					t.Fatal("RawJSON changed")
+				if string(r.Data.Webhook.Secret) != secret {
+					t.Fatal("the secret must stay readable")
 				}
+				printed = []string{fmt.Sprintf("%v|%+v|%s|%q|%#v|%x|%d", r, *r, *r, *r, *r, *r, *r), fmt.Sprint(r)}
+				raw = r.RawJSON()
 			} else {
 				r, err := c.Monitors.Update(monCtx, "mon_1", MonitorUpdateParams{Status: String("paused")})
 				if err != nil {
 					t.Fatal(err)
 				}
-				printed = []string{fmt.Sprintf("%v|%+v|%s|%q|%#v", r, *r, *r, *r, *r), fmt.Sprint(r)}
-				if string(r.RawJSON()) != body {
-					t.Fatal("RawJSON changed")
-				}
+				printed = []string{fmt.Sprintf("%v|%+v|%s|%q|%#v|%x|%d", r, *r, *r, *r, *r, *r, *r), fmt.Sprint(r)}
+				raw = r.RawJSON()
 			}
-			const tail = "000G40O40K30E209" // start of the docs test secret used in the fixtures
-			if !strings.Contains(body, tail) && fx == "update_add_webhook" {
-				t.Fatal("fixture does not carry the test secret")
+			if string(raw) != body {
+				t.Fatal("RawJSON changed")
 			}
+			hexTail := fmt.Sprintf("%x", tail)
 			for _, s := range printed {
-				if strings.Contains(s, tail) {
-					t.Fatalf("secret printed: %s", s)
+				if strings.Contains(s, tail) || strings.Contains(s, hexTail) {
+					t.Fatalf("secret printed: %.300s", s)
 				}
 				if strings.Contains(s, "123 34") { // the raw bytes as numbers
 					t.Fatalf("raw body printed: %.200s", s)
