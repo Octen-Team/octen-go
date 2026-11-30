@@ -141,8 +141,15 @@ func TestLiveMonitors(t *testing.T) {
 		t.Fatal("rotation did not return a new secret")
 	}
 	removed, err := c.Monitors.Update(ctx, id, octen.MonitorUpdateParams{Webhook: octen.Null[octen.MonitorWebhookUpdate](), Condition: octen.Null[string]()})
-	if err != nil || removed.Data.Webhook != nil || removed.Data.Condition != nil {
-		t.Fatalf("remove webhook and condition: %+v, %v", removed.Data, err)
+	if err != nil {
+		t.Fatalf("remove webhook and condition: %v", err)
+	}
+	if removed.Data == nil || removed.Data.MonitorID != id || removed.Data.Webhook != nil || removed.Data.Condition != nil {
+		t.Fatalf("remove webhook and condition: %+v", removed.Data)
+	}
+	// Read back, so an update that answered without applying the change can't pass.
+	if after, err := c.Monitors.Get(ctx, id); err != nil || after.Data == nil || after.Data.MonitorID != id || after.Data.Webhook != nil || after.Data.Condition != nil {
+		t.Fatalf("get after removal: %v", err)
 	}
 
 	trig, err := c.Monitors.Trigger(ctx, id)

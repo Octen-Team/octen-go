@@ -692,3 +692,29 @@ func TestMonitorUpdateParamsJSONRoundTrip(t *testing.T) {
 		t.Fatalf("re-encoded %s", out)
 	}
 }
+
+// Decoding saved patches one after another into the same value must not carry fields over.
+func TestMonitorUpdateParamsDecodeIntoReusedValue(t *testing.T) {
+	var p MonitorUpdateParams
+	for _, step := range []struct{ in, want string }{
+		{`{"webhook":{"rotate_secret":true},"topic":{"include_domains":null},"page":{"output_schema":[]}}`, `{"topic":{"include_domains":null},"page":{"output_schema":[]},"webhook":{"rotate_secret":true}}`},
+		{`{"name":"x"}`, `{"name":"x"}`},
+	} {
+		if err := json.Unmarshal([]byte(step.in), &p); err != nil {
+			t.Fatal(err)
+		}
+		out, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(out) != step.want {
+			t.Fatalf("after %s: %s, want %s", step.in, out, step.want)
+		}
+	}
+	var topic MonitorTopicUpdate
+	_ = json.Unmarshal([]byte(`{"include_images":true}`), &topic)
+	_ = json.Unmarshal([]byte(`{"query":"q"}`), &topic)
+	if out, _ := json.Marshal(topic); string(out) != `{"query":"q"}` {
+		t.Fatalf("reused topic: %s", out)
+	}
+}

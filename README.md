@@ -342,10 +342,16 @@ List methods return `Data.NextCursor`; pass it as `Cursor` for the next page, an
 **Verifying webhooks.** With a webhook, `Create` (or `Update` adding one, or rotating the secret) returns `Data.Webhook.Secret` once. Store it and verify each delivery against the raw request body:
 
 ```go
+const maxBody = 10 << 20 // a run with full page content can be large; pick a limit that fits yours
+
 http.HandleFunc("/octen/webhook", func(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if len(body) > maxBody { // a cut body can't match its signature, so refuse it instead
+		http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	if err := octen.VerifyWebhook(body, r.Header, os.Getenv("OCTEN_WEBHOOK_SECRET")); err != nil {

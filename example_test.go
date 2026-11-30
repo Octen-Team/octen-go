@@ -319,9 +319,14 @@ func ExampleVerifyWebhook() {
 	// or by Update when a webhook is added or its secret rotated.
 	secret := os.Getenv("OCTEN_WEBHOOK_SECRET")
 	http.HandleFunc("/octen/webhook", func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		const maxBody = 10 << 20 // a run with full page content can be large
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 		if err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if len(body) > maxBody { // a cut body can't match its signature, so refuse it instead
+			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 		if err := octen.VerifyWebhook(body, r.Header, secret); err != nil {

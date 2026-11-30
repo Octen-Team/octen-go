@@ -1,6 +1,7 @@
 package octen
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -164,6 +165,18 @@ type MonitorTopicUpdate struct {
 // MarshalJSON leaves out the fields that were not set.
 func (p MonitorTopicUpdate) MarshalJSON() ([]byte, error) { return marshalObject(p) }
 
+// UnmarshalJSON decodes into a fresh value, so a field absent from b is unset even when p is
+// reused; otherwise a change from an earlier patch, such as rotate_secret, would be sent again.
+func (p *MonitorTopicUpdate) UnmarshalJSON(b []byte) error {
+	type plain MonitorTopicUpdate
+	var fresh plain
+	if err := json.Unmarshal(b, &fresh); err != nil {
+		return err
+	}
+	*p = MonitorTopicUpdate(fresh)
+	return nil
+}
+
 // MonitorPageUpdate changes a page monitor; URLs replaces the whole list. OutputSchema also
 // replaces the list: Value with an empty slice removes every field.
 type MonitorPageUpdate struct {
@@ -173,6 +186,18 @@ type MonitorPageUpdate struct {
 
 // MarshalJSON leaves out the fields that were not set.
 func (p MonitorPageUpdate) MarshalJSON() ([]byte, error) { return marshalObject(p) }
+
+// UnmarshalJSON decodes into a fresh value, so a field absent from b is unset even when p is
+// reused; otherwise a change from an earlier patch, such as rotate_secret, would be sent again.
+func (p *MonitorPageUpdate) UnmarshalJSON(b []byte) error {
+	type plain MonitorPageUpdate
+	var fresh plain
+	if err := json.Unmarshal(b, &fresh); err != nil {
+		return err
+	}
+	*p = MonitorPageUpdate(fresh)
+	return nil
+}
 
 // MonitorWebhookUpdate sets the webhook URL, or with RotateSecret alone a new signing secret. The
 // response carries a secret only when the call adds a webhook or rotates the secret, never when it
@@ -198,6 +223,18 @@ type MonitorUpdateParams struct {
 
 // MarshalJSON leaves out the fields that were not set.
 func (p MonitorUpdateParams) MarshalJSON() ([]byte, error) { return marshalObject(p) }
+
+// UnmarshalJSON decodes into a fresh value, so a field absent from b is unset even when p is
+// reused; otherwise a change from an earlier patch, such as rotate_secret, would be sent again.
+func (p *MonitorUpdateParams) UnmarshalJSON(b []byte) error {
+	type plain MonitorUpdateParams
+	var fresh plain
+	if err := json.Unmarshal(b, &fresh); err != nil {
+		return err
+	}
+	*p = MonitorUpdateParams(fresh)
+	return nil
+}
 
 func (p MonitorUpdateParams) validate() error {
 	if p.Status != nil && *p.Status != "active" && *p.Status != "paused" {
