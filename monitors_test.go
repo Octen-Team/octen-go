@@ -577,3 +577,67 @@ func TestMonitorResponsePrintsWithoutSecret(t *testing.T) {
 		})
 	}
 }
+
+// A create or update response that can't be used still holds the new signing secret; the error
+// must not carry it into logs, whatever verb prints it.
+func TestMonitorAPIErrorMasksSecret(t *testing.T) {
+	good := monitorFixture(t, "update_add_webhook")
+	const tail = "000G40O40K30E209" // start of the docs test secret used in the fixtures
+	if !strings.Contains(good, tail) {
+		t.Fatal("fixture does not carry the test secret")
+	}
+	secret := "octen_whsec_000G40O40K30E209185GO38E1S8124GJ2GAHC5OO34D1M70T3OFG"
+	cases := map[string]struct {
+		status int
+		body   string
+	}{
+		"non-zero code":  {200, `{"code":5001,"msg":"failed for ` + secret + `","data":{"webhook":{"secret":"` + secret + `"}}}`},
+		"truncated JSON": {200, good[:strings.Index(good, tail)+60]},
+		"decode failure": {200, strings.Replace(good, `"notifications_7d":`, `"notifications_7d":"many","x":`, 1)},
+		"5xx text":       {502, "upstream said " + secret},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(tc.body, tail) {
+				t.Fatal("case body does not carry the secret")
+			}
+			c, _ := newMonitorStub(t, tc.status, tc.body)
+			_, err := c.Monitors.Update(monCtx, "mon_1", MonitorUpdateParams{Status: String("paused")})
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("err = %v", err)
+			}
+			for _, s := range []string{
+				err.Error(), apiErr.Message, string(apiErr.Body),
+				fmt.Sprintf("%v %+v %#v %s %q", err, apiErr, *apiErr, apiErr.Body, apiErr.Body),
+			} {
+				if strings.Contains(s, tail) {
+					t.Fatalf("secret printed: %.300s", s)
+				}
+			}
+		})
+	}
+}
+
+// Verbs that fmt does not route through String or GoString must not print the secret either.
+func TestWebhookSecretMaskedForEveryVerb(t *testing.T) {
+	s := WebhookSecret("octen_whsec_000G40O40K30E209185GO38E1S8124GJ2GAHC5OO34D1M70T3OFG")
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10s", "%T %v"} {
+		if out := fmt.Sprintf(verb, s); strings.Contains(out, "000G40O40K30E209") {
+			t.Errorf("%s printed %s", verb, out)
+		}
+	}
+	c, _ := newMonitorStub(t, 200, monitorFixture(t, "update_add_webhook"))
+	r, err := c.Monitors.Update(monCtx, "mon_1", MonitorUpdateParams{Status: String("paused")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"%d", "%x", "%v", "%+v", "%#v", "%s"} {
+		if out := fmt.Sprintf(verb, *r); strings.Contains(out, "000G40O40K30E209") || strings.Contains(out, "48 48 48 71") {
+			t.Errorf("%s printed the secret or the raw body: %.200s", verb, out)
+		}
+	}
+	if !strings.Contains(string(r.Data.Webhook.Secret), "000G40O40K30E209") {
+		t.Fatal("the secret must stay readable")
+	}
+}

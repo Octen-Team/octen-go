@@ -242,7 +242,11 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 			out = append(out, flatSchema{name, s.side, obj})
 		}
 	}
-	payload, err := spec.Flatten(doc, "MonitorWebhookPayload", spec.Response)
+	payloadName, err := doc.WebhookRequestRef("monitor.run.completed")
+	if err != nil {
+		return nil, nil, err
+	}
+	payload, err := spec.Flatten(doc, payloadName, spec.Response)
 	if err != nil {
 		return nil, nil, err
 	}

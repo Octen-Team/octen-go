@@ -1,6 +1,8 @@
 package octen
 
 import (
+	"fmt"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -35,6 +37,15 @@ func (s WebhookSecret) String() string {
 
 // GoString returns the secret masked, for the %#v verb.
 func (s WebhookSecret) GoString() string { return strconv.Quote(s.String()) }
+
+// Format masks the secret for every verb, also those fmt does not route through String.
+func (s WebhookSecret) Format(f fmt.State, verb rune) {
+	if verb == 'v' && f.Flag('#') {
+		_, _ = io.WriteString(f, s.GoString())
+		return
+	}
+	_, _ = io.WriteString(f, s.String())
+}
 
 // MonitorOutputSchemaField is a field to extract from each result or page.
 type MonitorOutputSchemaField struct {

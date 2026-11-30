@@ -10,7 +10,8 @@
 - New: `VerifyWebhook(body, header, secret, ...)` verifies Monitor webhook signatures (HMAC-SHA256, 300-second timestamp tolerance, `WithWebhookTolerance`); failures match the new `ErrWebhookVerification`. `MonitorWebhookPayload` types the payload, and `WebhookSecret` prints masked.
 - Monitor writes (`Create`, `Update`, `Delete`, `Trigger`) are retried only on HTTP 429 or a dial or DNS error, because the API has no idempotency key. The other endpoints keep their retry policy. They also refuse an `Idempotency-Key` or `X-Idempotency-Key` header, which would let `net/http` resend them on its own.
 - GET and DELETE requests, and a POST without a body, are sent without a body or `Content-Type`.
-- `specdrift` now also covers the Monitor operations, their query parameters and the webhook payload (38 schemas). `testdata/openapi.json` is the live spec of 2026-11-30.
+- `APIError` masks webhook signing secrets (`octen_whsec_…`) in `Message` and `Body`, so an error built from a create or update response that could not be used does not carry the secret into logs. `WebhookSecret` and the create and update responses are masked for every `fmt` verb, `%d` and `%x` included.
+- `specdrift` now also covers the Monitor operations, their query parameters and the webhook payload, followed from the webhook operation (38 schemas). `testdata/openapi.json` is the live spec of 2026-11-30.
 
 ## 0.5.0
 

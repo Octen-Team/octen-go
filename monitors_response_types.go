@@ -3,6 +3,7 @@ package octen
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 )
 
 // MonitorCreateResponse is the response of MonitorsService.Create.
@@ -32,6 +33,15 @@ func (r MonitorCreateResponse) GoString() string {
 	type plain MonitorCreateResponse
 	r.raw = nil
 	return fmt.Sprintf("%#v", plain(r))
+}
+
+// Format prints String (GoString for %#v) for every verb, so no verb prints the raw body.
+func (r MonitorCreateResponse) Format(f fmt.State, verb rune) {
+	if verb == 'v' && f.Flag('#') {
+		_, _ = io.WriteString(f, r.GoString())
+		return
+	}
+	_, _ = io.WriteString(f, r.String())
 }
 
 // MonitorCreateData is the monitor created by Create; FirstRunID is the run started right away.
@@ -221,6 +231,15 @@ func (r MonitorUpdateResponse) GoString() string {
 	type plain MonitorUpdateResponse
 	r.raw = nil
 	return fmt.Sprintf("%#v", plain(r))
+}
+
+// Format prints String (GoString for %#v) for every verb, so no verb prints the raw body.
+func (r MonitorUpdateResponse) Format(f fmt.State, verb rune) {
+	if verb == 'v' && f.Flag('#') {
+		_, _ = io.WriteString(f, r.GoString())
+		return
+	}
+	_, _ = io.WriteString(f, r.String())
 }
 
 // MonitorUpdateData is the monitor after Update.

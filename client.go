@@ -147,8 +147,8 @@ func decodeError(res *attemptResult, cause error) *APIError {
 	return &APIError{
 		StatusCode: res.status,
 		Code:       extractCode(parsed),
-		Message:    "decode response: " + cause.Error(),
+		Message:    maskSecrets("decode response: " + cause.Error()),
 		RequestID:  extractRequestID(res.header, parsed),
-		Body:       res.body,
+		Body:       maskSecretBytes(res.body),
 	}
 }

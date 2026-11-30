@@ -401,3 +401,13 @@ func TestDocQueryParams(t *testing.T) {
 		t.Errorf("QueryParams(get) = %+v, %v", got, err)
 	}
 }
+
+func TestDocWebhookRequestRef(t *testing.T) {
+	doc := loadSnapshot(t)
+	if got, err := doc.WebhookRequestRef("monitor.run.completed"); err != nil || got != "MonitorWebhookPayload" {
+		t.Errorf("WebhookRequestRef = %q, %v", got, err)
+	}
+	if _, err := doc.WebhookRequestRef("nope"); err == nil {
+		t.Error("WebhookRequestRef(nope) succeeded")
+	}
+}

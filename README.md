@@ -486,10 +486,11 @@ Check for `*TimeoutError` with `errors.As` before anything else. `errors.Is(err,
 
 **Idempotency-Key.** Do not add an `Idempotency-Key` or `X-Idempotency-Key` header with `WithHeader` or `WithRequestHeader`. Go's `net/http` treats a POST that carries either one as replayable and may resend it on its own when a reused connection turns out to be broken, outside the SDK's retry rules. The API does not support idempotency keys, so such a replay can bill the request twice.
 
-**Known residual risk of double billing.** The API has no idempotency keys yet, so two situations can bill a request twice or bill a request that looked like it failed:
+**Known residual risk of double billing.** The API has no idempotency keys yet, so these situations can bill a request twice or bill a request that looked like it failed:
 
 1. An edge gateway or load balancer returns 408, 502, 503 or 504 after the backend already succeeded; the retry then runs and is billed again.
 2. The server records the billing event but fails while writing the response (for example the connection is recycled mid-response). You see a network error, the SDK does not retry it, but the call was billed.
+3. Over HTTP/2, Go's `net/http` itself resends a request whose stream the server or a proxy resets with `PROTOCOL_ERROR` before answering, whatever the method and the SDK's retry settings. If the server had already applied a Monitor write, that resend can create a second monitor or rotate a secret again; check with `Get` or `List` when a write behaves unexpectedly.
 
 Extract follows the same policy and is billed per successful URL. With the default of 3 retries a call is sent up to 4 times. Every retry that can bill follows a response the server already sent (408, 429, 500, 502, 503 or 504); dial and DNS failures are retried too, but those requests never reached the server and are not billed. So in the first case above, the URLs that succeeded can be billed once per attempt: up to 4 times, which for a batch of 20 URLs at the `advanced` rate is up to 80 advanced URL charges. `octen.WithMaxRetries(0)` sends each call once.
 

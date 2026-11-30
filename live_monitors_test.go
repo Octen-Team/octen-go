@@ -147,14 +147,47 @@ func TestLiveMonitors(t *testing.T) {
 
 	trig, err := c.Monitors.Trigger(ctx, id)
 	var apiErr *octen.APIError
+	manualRun := ""
 	switch {
 	case err == nil && trig.Data.RunID != "":
+		manualRun = trig.Data.RunID
 		t.Logf("trigger: %s (request %s)", trig.Data.RunID, trig.RequestID)
 	case errors.As(err, &apiErr) && apiErr.Code != nil && *apiErr.Code == 409101:
 		t.Logf("trigger: 409101 (run in progress)")
 	default:
 		t.Fatalf("trigger: %+v, %v", trig, err)
 	}
+
+	// A second trigger within 3 seconds is refused with 429101; a client without retries sees it.
+	noRetry := liveClient(t, octen.WithMaxRetries(0))
+	isCode := func(err error, status int, code float64) bool {
+		var e *octen.APIError
+		return errors.As(err, &e) && e.StatusCode == status && e.Code != nil && *e.Code == code
+	}
+	if manualRun != "" {
+		if _, err := noRetry.Monitors.Trigger(ctx, id); !isCode(err, 429, 429101) {
+			t.Fatalf("second trigger: %v, want 429 / 429101", err)
+		}
+		t.Logf("trigger again: 429101")
+		until := time.Now().Add(2 * time.Minute)
+		for time.Now().Before(until) {
+			r, err := c.Monitors.GetRun(ctx, id, manualRun)
+			if err == nil && (r.Data.Status == "completed" || r.Data.Status == "skipped" || r.Data.Status == "failed") {
+				break
+			}
+			time.Sleep(3 * time.Second)
+		}
+	} else {
+		t.Logf("trigger again: skipped, the first trigger found a run in progress")
+	}
+	// A paused monitor can't be triggered: 409103.
+	if r, err := c.Monitors.Update(ctx, id, octen.MonitorUpdateParams{Status: octen.String("paused")}); err != nil || r.Data.Status != "paused" {
+		t.Fatalf("pause before trigger: %v", err)
+	}
+	if _, err := noRetry.Monitors.Trigger(ctx, id); !isCode(err, 409, 409103) {
+		t.Fatalf("trigger while paused: %v, want 409 / 409103", err)
+	}
+	t.Logf("trigger paused: 409103")
 
 	page, err := c.Monitors.Create(ctx, octen.MonitorCreateParams{
 		Type:     "page",

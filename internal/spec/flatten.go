@@ -72,6 +72,7 @@ type Doc struct {
 	schemas    map[string]any
 	parameters map[string]any
 	paths      map[string]any
+	webhooks   map[string]any
 }
 
 const refPrefix = "#/components/schemas/"
@@ -111,6 +112,7 @@ func Load(path string) (*Doc, error) {
 func Parse(data []byte) (*Doc, error) {
 	var raw struct {
 		Paths      map[string]any `json:"paths"`
+		Webhooks   map[string]any `json:"webhooks"`
 		Components struct {
 			Schemas    map[string]any `json:"schemas"`
 			Parameters map[string]any `json:"parameters"`
@@ -119,7 +121,16 @@ func Parse(data []byte) (*Doc, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("spec: parse: %w", err)
 	}
-	return &Doc{schemas: raw.Components.Schemas, parameters: raw.Components.Parameters, paths: raw.Paths}, nil
+	return &Doc{schemas: raw.Components.Schemas, parameters: raw.Components.Parameters, paths: raw.Paths, webhooks: raw.Webhooks}, nil
+}
+
+// WebhookRequestRef returns the schema name of the JSON body that the named webhook POSTs.
+func (d *Doc) WebhookRequestRef(name string) (string, error) {
+	ref, err := refName(dig(d.webhooks, name, "post", "requestBody", "content", "application/json", "schema", "$ref"))
+	if err != nil {
+		return "", fmt.Errorf("spec: webhook %s request: %w", name, err)
+	}
+	return ref, nil
 }
 
 // OperationRefs returns the schema names of the JSON request body ("" when the operation has none)

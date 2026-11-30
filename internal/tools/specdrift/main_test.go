@@ -374,3 +374,15 @@ func TestMonitorOperationShapeChangesAreDrift(t *testing.T) {
 		t.Errorf("lowered limit: exit %d; stderr: %s", code, errOut)
 	}
 }
+
+// The payload schema is followed from the webhook operation, so repointing it is drift.
+func TestWebhookPayloadFollowsTheWebhookOperation(t *testing.T) {
+	repointed := editedDoc(t, func(doc map[string]any) {
+		hook := doc["webhooks"].(map[string]any)["monitor.run.completed"].(map[string]any)["post"].(map[string]any)
+		hook["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"] = map[string]any{"$ref": "#/components/schemas/MonitorEvent"}
+	})
+	code, _, errOut := runWith(t, repointed, snapshotPath)
+	if code != 1 || !strings.Contains(errOut, "webhook payload") {
+		t.Errorf("repointed webhook body: exit %d; stderr: %s", code, errOut)
+	}
+}

@@ -139,6 +139,13 @@ func TestContract(t *testing.T) {
 	})
 }
 
+// The payload type is checked against the schema the webhook operation names.
+func TestContractWebhookPayloadRef(t *testing.T) {
+	if got, err := loadContractDoc(t).WebhookRequestRef("monitor.run.completed"); err != nil || got != "MonitorWebhookPayload" {
+		t.Fatalf("webhook body = %q, %v", got, err)
+	}
+}
+
 // TestContractQueryParams compares the url tags of each query params type with the operation's parameters.
 func TestContractQueryParams(t *testing.T) {
 	doc := loadContractDoc(t)
