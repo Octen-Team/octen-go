@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -64,14 +65,24 @@ type attemptResult struct {
 
 // postResponse sends body as JSON and returns the response of a successful envelope.
 func (t *transport) postResponse(ctx context.Context, path string, body []byte, timeout time.Duration, extra http.Header) (*attemptResult, error) {
-	url := t.baseURL + "/" + strings.TrimLeft(path, "/")
-	header := t.buildHeaders(extra)
+	return t.send(ctx, http.MethodPost, path, nil, body, false, timeout, extra)
+}
+
+// send makes the request, with no body when body is nil. A nonIdempotent request may already
+// have taken effect after any status or a lost response, so it is retried only on 429 and on
+// network errors before sending.
+func (t *transport) send(ctx context.Context, method, path string, query url.Values, body []byte, nonIdempotent bool, timeout time.Duration, extra http.Header) (*attemptResult, error) {
+	target := t.baseURL + "/" + strings.TrimLeft(path, "/")
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	header := t.buildHeaders(extra, body != nil)
 
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("octen: %w", err)
 		}
-		res := t.attempt(ctx, url, header, body, timeout)
+		res := t.attempt(ctx, method, target, header, body, timeout)
 
 		var lastErr error
 		retryable := res.retryable
@@ -88,7 +99,7 @@ func (t *transport) postResponse(ctx context.Context, path string, body []byte, 
 			}
 			lastErr = apiErr
 			status = res.status
-			retryable = isRetryableStatus(res.status)
+			retryable = isRetryableStatus(res.status) && (!nonIdempotent || res.status == 429)
 		}
 		if !retryable || attempt > t.maxRetries {
 			return nil, lastErr
@@ -110,12 +121,16 @@ func (t *transport) postResponse(ctx context.Context, path string, body []byte, 
 }
 
 // attempt runs one request; the SDK timeout stays armed until the body has been read.
-func (t *transport) attempt(ctx context.Context, url string, header http.Header, body []byte, timeout time.Duration) attemptResult {
+func (t *transport) attempt(ctx context.Context, method, url string, header http.Header, body []byte, timeout time.Duration) attemptResult {
 	attemptCtx, cancel := context.WithTimeoutCause(ctx, timeout, errSDKTimeout)
 	defer cancel()
 
 	// bytes.NewReader sets GetBody, so net/http may replay only when nothing was written.
-	req, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, url, bytes.NewReader(body))
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(attemptCtx, method, url, reader)
 	if err != nil {
 		return attemptResult{err: &ConnectionError{Err: err}}
 	}
@@ -145,9 +160,11 @@ func classify(ctx, attemptCtx context.Context, timeout time.Duration, err error)
 	return attemptResult{err: &ConnectionError{Err: err}, retryable: isPreSendNetworkError(err)}
 }
 
-func (t *transport) buildHeaders(extra http.Header) http.Header {
+func (t *transport) buildHeaders(extra http.Header, hasBody bool) http.Header {
 	h := http.Header{}
-	h.Set("Content-Type", "application/json")
+	if hasBody {
+		h.Set("Content-Type", "application/json")
+	}
 	h.Set("Accept", "application/json")
 	h.Set("User-Agent", "octen-go-sdk/"+Version)
 	for _, src := range []http.Header{t.headers, extra} {
