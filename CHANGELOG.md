@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- New service: `Client.Monitors`, the Monitor API, with all nine operations: `Create` (`POST /monitors`), `List` (`GET /monitors`), `Get`, `Update` (`PATCH`), `Delete`, `Trigger` (`POST /monitors/{id}/trigger`), `ListRuns`, `GetRun` and `ListEvents`. Request, response and query parameter types are checked against the public OpenAPI spec; `testdata/known_diffs.json` records that `Update` may rotate a webhook secret without a URL, as the server allows.
+- `octen.Nullable[T]` (`octen.Null`, `octen.Value`) gives `Update` three states per field: unchanged (not sent), cleared (`null`) and set.
+- Local checks for Monitor requests (topic and page settings, URL format and length, counts and lengths from the spec, `Limit` and `PageNo` ranges, ids that are not blank, `.`, `..` or invalid UTF-8) return a `*ValidationError` before sending. Ids are escaped in the path.
+- New: `VerifyWebhook(body, header, secret, ...)` verifies Monitor webhook signatures (HMAC-SHA256, 300-second timestamp tolerance, `WithWebhookTolerance`); failures match the new `ErrWebhookVerification`. `MonitorWebhookPayload` types the payload, and `WebhookSecret` prints masked.
+- Monitor writes (`Create`, `Update`, `Delete`, `Trigger`) are retried only on HTTP 429 or a dial or DNS error, because the API has no idempotency key. The other endpoints keep their retry policy.
+- GET and DELETE requests, and a POST without a body, are sent without a body or `Content-Type`.
+- `specdrift` now also covers the Monitor operations, their query parameters and the webhook payload (38 schemas). `testdata/openapi.json` is the live spec of 2026-11-30.
+
 ## 0.5.0
 
 - New services: `Client.Embedding` (`Create`, `POST /embedding`) and `Client.VLEmbedding` (`Create`, `POST /vl-embedding`), with request and response types checked against the public OpenAPI spec. `TextContent`, `ImageContent` and `VideoContent` build VL content items.
