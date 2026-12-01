@@ -69,6 +69,8 @@ func diffSchema(side Side, a, b *Schema, path string, out *[]string) {
 		diffObject(side, a.Object, b.Object, path, out)
 	case a.Kind == KindArray && b.Kind == KindArray:
 		diffSchema(side, a.Items, b.Items, path+"[]", out)
+	case a.Kind == KindMap && b.Kind == KindMap:
+		diffSchema(side, a.Values, b.Values, path+"{*}", out)
 	case a.Kind == KindUnion && b.Kind == KindUnion:
 		if a.Tag != b.Tag {
 			add(out, path, "union tag mismatch (sdk %s, spec %s)", a.Tag, b.Tag)
@@ -91,6 +93,8 @@ func diffSchema(side Side, a, b *Schema, path string, out *[]string) {
 			// Raw holds anything and float64 decodes any integer; other mismatches fail Go decoding.
 			if a.Kind != KindRaw && a.Kind != b.Kind && !(a.Kind == KindNumber && b.Kind == KindInteger) {
 				add(out, path, "type mismatch (sdk %s, spec %s)", a.Kind, b.Kind)
+			} else if a.Kind != KindRaw && !reflect.DeepEqual(a.Scalars, b.Scalars) {
+				add(out, path, "scalar types mismatch (sdk %v, spec %v)", a.Scalars, b.Scalars)
 			}
 			return
 		}
@@ -162,8 +166,12 @@ func ParseKnownDiffs(data []byte) ([]KnownDiff, error) {
 	return out, nil
 }
 
-// ApplyKnownDiffs prefixes diffs with root, drops SDK-only fields listed in known, and reports
-// entries for root that no longer match one, so the list can only shrink.
+// MsgOptionalInSDK is the diff a "<path>#required" entry in known_diffs.json may excuse.
+const MsgOptionalInSDK = "required mismatch (sdk false, spec true)"
+
+// ApplyKnownDiffs prefixes diffs with root, drops SDK-only fields listed in known (and fields the SDK
+// sends as optional, for entries ending in "#required"), and reports entries for root that no
+// longer match one, so the list can only shrink.
 func ApplyKnownDiffs(root string, diffs []string, known []KnownDiff) []string {
 	listed := map[string]bool{}
 	for _, k := range known {
@@ -178,6 +186,10 @@ func ApplyKnownDiffs(root string, diffs []string, known []KnownDiff) []string {
 		path, msg, _ := strings.Cut(q, ": ")
 		if listed[path] && (msg == MsgSDKOnly || msg == MsgSDKVariantOnly) {
 			used[path] = true
+			continue
+		}
+		if listed[path+"#required"] && msg == MsgOptionalInSDK {
+			used[path+"#required"] = true
 			continue
 		}
 		out = append(out, q)

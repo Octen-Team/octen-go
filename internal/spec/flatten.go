@@ -38,6 +38,8 @@ const (
 	KindObject  Kind = "object"
 	KindArray   Kind = "array"
 	KindUnion   Kind = "union"
+	// KindMap is an object with schema-valued additionalProperties and no properties.
+	KindMap Kind = "map"
 	// KindRaw only appears on the SDK side (json.RawMessage) and matches any scalar.
 	KindRaw Kind = "raw"
 )
@@ -51,6 +53,10 @@ type Schema struct {
 	Items    *Schema            // KindArray
 	Tag      string             // KindUnion: discriminator property
 	Variants map[string]*Object // KindUnion: by discriminator value
+	Values   *Schema            // KindMap
+	// Scalars lists the members of a response scalar type union such as ["string","number"], sorted;
+	// Kind is then KindString.
+	Scalars []string
 }
 
 // Object is a flattened object with its properties and sorted required names.
@@ -63,8 +69,10 @@ type Object struct {
 
 // Doc is a parsed OpenAPI document.
 type Doc struct {
-	schemas map[string]any
-	paths   map[string]any
+	schemas    map[string]any
+	parameters map[string]any
+	paths      map[string]any
+	webhooks   map[string]any
 }
 
 const refPrefix = "#/components/schemas/"
@@ -79,7 +87,7 @@ var unionKeywords = set("oneOf", "discriminator")
 // Annotations and value-range constraints are not compared.
 var ignored = set("description", "example", "examples", "default", "format", "title", "deprecated", "externalDocs",
 	"maxLength", "minLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
-	"maxItems", "minItems", "uniqueItems", "pattern", "multipleOf", "readOnly", "writeOnly")
+	"maxItems", "minItems", "uniqueItems", "pattern", "multipleOf", "readOnly", "writeOnly", "maxProperties", "minProperties")
 
 var scalarKinds = map[string]Kind{"string": KindString, "integer": KindInteger, "number": KindNumber, "boolean": KindBoolean}
 
@@ -104,14 +112,96 @@ func Load(path string) (*Doc, error) {
 func Parse(data []byte) (*Doc, error) {
 	var raw struct {
 		Paths      map[string]any `json:"paths"`
+		Webhooks   map[string]any `json:"webhooks"`
 		Components struct {
-			Schemas map[string]any `json:"schemas"`
+			Schemas    map[string]any `json:"schemas"`
+			Parameters map[string]any `json:"parameters"`
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("spec: parse: %w", err)
 	}
-	return &Doc{schemas: raw.Components.Schemas, paths: raw.Paths}, nil
+	return &Doc{schemas: raw.Components.Schemas, parameters: raw.Components.Parameters, paths: raw.Paths, webhooks: raw.Webhooks}, nil
+}
+
+// WebhookRequestRef returns the schema name of the JSON body that the named webhook POSTs.
+func (d *Doc) WebhookRequestRef(name string) (string, error) {
+	ref, err := refName(dig(d.webhooks, name, "post", "requestBody", "content", "application/json", "schema", "$ref"))
+	if err != nil {
+		return "", fmt.Errorf("spec: webhook %s request: %w", name, err)
+	}
+	return ref, nil
+}
+
+// OperationRefs returns the schema names of the JSON request body ("" when the operation has none)
+// and of the 200 response of method path; method is lower case, as in the spec.
+func (d *Doc) OperationRefs(method, path string) (request, response string, err error) {
+	op, _ := dig(d.paths, path, method).(map[string]any)
+	if op == nil {
+		return "", "", fmt.Errorf("spec: no %s %s", strings.ToUpper(method), path)
+	}
+	if body := dig(op, "requestBody"); body != nil {
+		if request, err = refName(dig(body, "content", "application/json", "schema", "$ref")); err != nil {
+			return "", "", fmt.Errorf("spec: %s %s request: %w", strings.ToUpper(method), path, err)
+		}
+	}
+	response, err = refName(dig(op, "responses", "200", "content", "application/json", "schema", "$ref"))
+	if err != nil {
+		return "", "", fmt.Errorf("spec: %s %s 200 response: %w", strings.ToUpper(method), path, err)
+	}
+	return request, response, nil
+}
+
+// QueryParam is a query parameter of an operation; Bounds lists minimum and maximum, "" when unset.
+type QueryParam struct {
+	Name     string
+	Kind     Kind
+	Enum     []string
+	Required bool
+	Bounds   string
+}
+
+// QueryParams returns the query parameters of method path sorted by name; $ref parameters are resolved.
+func (d *Doc) QueryParams(method, path string) ([]QueryParam, error) {
+	op, _ := dig(d.paths, path, method).(map[string]any)
+	if op == nil {
+		return nil, fmt.Errorf("spec: no %s %s", strings.ToUpper(method), path)
+	}
+	list, _ := op["parameters"].([]any)
+	out := []QueryParam{}
+	for _, raw := range list {
+		p, _ := raw.(map[string]any)
+		if ref, ok := p["$ref"].(string); ok {
+			name := strings.TrimPrefix(ref, "#/components/parameters/")
+			if p, _ = d.parameters[name].(map[string]any); p == nil || name == ref {
+				return nil, fmt.Errorf("spec: %s %s: unsupported parameter $ref %s", strings.ToUpper(method), path, ref)
+			}
+		}
+		if p["in"] != "query" {
+			continue
+		}
+		name, _ := p["name"].(string)
+		typ, _ := dig(p, "schema", "type").(string)
+		kind, ok := scalarKinds[typ]
+		if name == "" || !ok {
+			return nil, fmt.Errorf("spec: %s %s: query parameter %q is not a named scalar", strings.ToUpper(method), path, name)
+		}
+		q := QueryParam{Name: name, Kind: kind, Required: p["required"] == true}
+		for _, k := range []string{"minimum", "maximum"} {
+			if b, ok := dig(p, "schema", k).(float64); ok {
+				q.Bounds = strings.TrimSpace(q.Bounds + " " + k + "=" + strconv.FormatFloat(b, 'f', -1, 64))
+			}
+		}
+		if e, ok := dig(p, "schema", "enum").([]any); ok {
+			for _, v := range e {
+				s, _ := v.(string)
+				q.Enum = append(q.Enum, s)
+			}
+		}
+		out = append(out, q)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
 }
 
 // PostRefs returns the schema names of the JSON request body and 200 response of POST path.
@@ -129,6 +219,11 @@ func (d *Doc) PostRefs(path string) (request, response string, err error) {
 		return "", "", fmt.Errorf("spec: POST %s 200 response: %w", path, err)
 	}
 	return request, response, nil
+}
+
+// HasProperty reports whether schema declares property directly.
+func (d *Doc) HasProperty(schema, property string) bool {
+	return dig(d.schemas, schema, "properties", property) != nil
 }
 
 // PropertyRef returns the schema name that property of schema points to with a direct $ref.
@@ -283,6 +378,8 @@ type merged struct {
 	props    map[string][]def
 	required map[string]bool
 	items    []def
+	values   []def
+	scalars  []string
 	union    *unionDef
 }
 
@@ -307,9 +404,12 @@ func (c *ctx) merge(node any, where string, stack []string, viaRef string) *merg
 		if unionKeywords[key] && c.side == Response && responseUnions[viaRef] {
 			continue
 		}
-		// An object with "additionalProperties": true and no properties is free-form, like one without either.
-		if key == "additionalProperties" && n[key] == true && n["type"] == "object" && n["properties"] == nil {
-			continue
+		// An object with "additionalProperties": true and no properties is free-form, like one without either;
+		// a schema-valued one makes it a typed map.
+		if key == "additionalProperties" && isObjectType(n["type"]) && n["properties"] == nil {
+			if _, typed := n[key].(map[string]any); typed || n[key] == true {
+				continue
+			}
 		}
 		unsupported = append(unsupported, strconv.Quote(key))
 	}
@@ -346,7 +446,10 @@ func (c *ctx) merge(node any, where string, stack []string, viaRef string) *merg
 
 	own := &merged{nullable: n["nullable"] == true, required: map[string]bool{}}
 	if t, ok := n["type"]; ok {
-		own.typ = parseType(t, own, where)
+		own.typ = parseType(t, own, where, c.side)
+	}
+	if ap, ok := n["additionalProperties"].(map[string]any); ok {
+		own.values = []def{{node: ap, stack: stack}}
 	}
 	if e, ok := n["enum"]; ok {
 		if own.enum, ok = e.([]any); !ok {
@@ -391,14 +494,33 @@ func (c *ctx) merge(node any, where string, stack []string, viaRef string) *merg
 	return acc
 }
 
-// parseType accepts a type name or the OpenAPI 3.1 form [T, "null"].
-func parseType(t any, m *merged, where string) string {
+// isObjectType is true for "object" and the OpenAPI 3.1 form ["object", "null"].
+func isObjectType(t any) bool {
 	if list, ok := t.([]any); ok {
-		var nonNull []any
+		return len(list) == 2 && (list[0] == "object" && list[1] == "null" || list[0] == "null" && list[1] == "object")
+	}
+	return t == "object"
+}
+
+// parseType accepts a type name or the OpenAPI 3.1 form [T, "null"]. In responses a union of
+// scalar types becomes a string scalar that keeps its members.
+func parseType(t any, m *merged, where string, side Side) string {
+	if list, ok := t.([]any); ok {
+		var nonNull []string
 		for _, x := range list {
-			if x != "null" {
-				nonNull = append(nonNull, x)
+			s, ok := x.(string)
+			if !ok {
+				fail(where, "unsupported type %v", t)
 			}
+			if s != "null" {
+				nonNull = append(nonNull, s)
+			}
+		}
+		if len(nonNull) > 1 && side == Response && allScalar(nonNull) {
+			m.nullable = len(nonNull) != len(list)
+			m.scalars = append([]string(nil), nonNull...)
+			sort.Strings(m.scalars)
+			return "string"
 		}
 		if len(nonNull) != 1 || len(nonNull) == len(list) {
 			fail(where, "unsupported type %v", t)
@@ -411,6 +533,15 @@ func parseType(t any, m *merged, where string) string {
 		fail(where, "unsupported type %v", t)
 	}
 	return s
+}
+
+func allScalar(types []string) bool {
+	for _, t := range types {
+		if _, ok := scalarKinds[t]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func combine(a, b *merged, where string) *merged {
@@ -432,18 +563,25 @@ func combine(a, b *merged, where string) *merged {
 	if a.enum != nil && b.enum != nil && !reflect.DeepEqual(a.enum, b.enum) {
 		fail(where, "conflicting enums")
 	}
-	out := &merged{nullable: a.nullable || b.nullable, required: map[string]bool{}, typ: a.typ, enum: a.enum}
+	if a.scalars != nil && b.scalars != nil && !reflect.DeepEqual(a.scalars, b.scalars) {
+		fail(where, "conflicting scalar type unions")
+	}
+	out := &merged{nullable: a.nullable || b.nullable, required: map[string]bool{}, typ: a.typ, enum: a.enum, scalars: a.scalars}
 	if out.typ == "" {
 		out.typ = b.typ
 	}
 	if out.enum == nil {
 		out.enum = b.enum
 	}
+	if out.scalars == nil {
+		out.scalars = b.scalars
+	}
 	for _, m := range []*merged{a, b} {
 		for r := range m.required {
 			out.required[r] = true
 		}
 		out.items = append(out.items, m.items...)
+		out.values = append(out.values, m.values...)
 		if m.props != nil && out.props == nil {
 			out.props = map[string][]def{}
 		}
@@ -478,6 +616,12 @@ func (c *ctx) build(m *merged, where string) *Schema {
 	}
 	if typ == "" {
 		fail(where, `missing "type"`)
+	}
+	if m.values != nil {
+		if typ != "object" || m.props != nil || m.items != nil || m.enum != nil {
+			fail(where, `map with "properties", "items" or "enum"`)
+		}
+		return &Schema{Kind: KindMap, Nullable: m.nullable, Values: c.buildOne(m.values, where+"{*}")}
 	}
 	switch typ {
 	case "object":
@@ -518,7 +662,7 @@ func (c *ctx) build(m *merged, where string) *Schema {
 	if m.props != nil || len(m.required) > 0 || m.items != nil {
 		fail(where, `%q with "properties", "required" or "items"`, typ)
 	}
-	s := &Schema{Kind: kind, Nullable: m.nullable}
+	s := &Schema{Kind: kind, Nullable: m.nullable, Scalars: m.scalars}
 	if m.enum != nil {
 		if kind != KindString {
 			fail(where, "only string enums are supported")

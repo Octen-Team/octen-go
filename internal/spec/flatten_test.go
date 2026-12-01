@@ -105,7 +105,8 @@ func TestFlattenResponseRejectsUnlistedUnions(t *testing.T) {
 	}`)
 	wantErr(t, doc, "X", Response, "oneOf")
 	wantErr(t, parse(t, `{"X":{"type":"object","additionalProperties":true}}`), "X", Response, "free-form")
-	wantErr(t, parse(t, `{"X":{"type":"object","additionalProperties":{"type":"string"}}}`), "X", Response, "additionalProperties")
+	// A typed map is fine as a property but not as a root schema.
+	wantErr(t, parse(t, `{"X":{"type":"object","additionalProperties":{"type":"string"}}}`), "X", Response, "root schema is not an object")
 	wantErr(t, parse(t, `{"X":{"type":"object","properties":{"a":{"anyOf":[]}}}}`), "X", Response, "anyOf")
 }
 
@@ -213,7 +214,6 @@ func TestFlattenAdditionalPropertiesTrueIsFreeForm(t *testing.T) {
 		}
 	}
 	for name, schemas := range map[string]string{
-		"schema-valued":     `{"X":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"string"}}}}}`,
 		"false":             `{"X":{"type":"object","properties":{"m":{"type":"object","additionalProperties":false}}}}`,
 		"beside properties": `{"X":{"type":"object","properties":{"m":{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string"}}}}}}`,
 		"on a string":       `{"X":{"type":"object","properties":{"m":{"type":"string","additionalProperties":true}}}}`,
@@ -307,5 +307,107 @@ func TestPropertyDescription(t *testing.T) {
 	}
 	if _, err := doc.PropertyDescription("ExtractRequest", "absent"); err == nil {
 		t.Error("PropertyDescription on a missing property succeeded")
+	}
+}
+
+// A schema-valued additionalProperties without properties is a map of that schema (Monitor metadata, changed).
+func TestFlattenTypedMap(t *testing.T) {
+	doc := parse(t, `{"X":{"type":"object","properties":{
+		"m":{"type":"object","maxProperties":8,"additionalProperties":{"type":"string","maxLength":512}},
+		"r":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/V"}},
+		"n":{"type":["object","null"],"additionalProperties":{"type":"string"}}}},
+		"V":{"type":"object","properties":{"a":{"type":"boolean"}}}}`)
+	for _, side := range []Side{Request, Response} {
+		f := mustFlatten(t, doc, "X", side)
+		m, r, n := f.Properties["m"], f.Properties["r"], f.Properties["n"]
+		if m.Kind != KindMap || m.Nullable || m.Values.Kind != KindString {
+			t.Errorf("%s m = %+v", side, m)
+		}
+		if r.Kind != KindMap || r.Values.Kind != KindObject || r.Values.Object.Properties["a"].Kind != KindBoolean {
+			t.Errorf("%s r = %+v", side, r)
+		}
+		if n.Kind != KindMap || !n.Nullable {
+			t.Errorf("%s n = %+v", side, n)
+		}
+	}
+	wantErr(t, parse(t, `{"X":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"string"},"properties":{"a":{"type":"string"}}}}}}`), "X", Response, "additionalProperties")
+}
+
+// Monitor field changes hold a string, number or boolean; responses keep the members for spec-drift.
+func TestFlattenScalarTypeUnion(t *testing.T) {
+	doc := parse(t, `{"X":{"type":"object","properties":{"v":{"type":["string","number","boolean"]},"w":{"type":["string","number","null"]}}}}`)
+	f := mustFlatten(t, doc, "X", Response)
+	if v := f.Properties["v"]; v.Kind != KindString || v.Nullable || !reflect.DeepEqual(v.Scalars, []string{"boolean", "number", "string"}) {
+		t.Errorf("v = %+v", v)
+	}
+	if w := f.Properties["w"]; !w.Nullable || !reflect.DeepEqual(w.Scalars, []string{"number", "string"}) {
+		t.Errorf("w = %+v", w)
+	}
+	wantErr(t, doc, "X", Request, "unsupported type")
+}
+
+func TestMonitorSchemasFlatten(t *testing.T) {
+	doc := loadSnapshot(t)
+	for _, name := range []string{"MonitorCreateRequest", "MonitorUpdateRequest"} {
+		if _, err := Flatten(doc, name, Request); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"MonitorCreateResponse", "MonitorListResponse", "MonitorGetResponse", "MonitorUpdateResponse",
+		"MonitorDeleteResponse", "MonitorTriggerResponse", "MonitorRunListResponse", "MonitorRunResponse", "MonitorEventListResponse", "MonitorWebhookPayload"} {
+		if _, err := Flatten(doc, name, Response); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestDocOperationRefs(t *testing.T) {
+	doc := loadSnapshot(t)
+	cases := []struct{ method, path, req, res string }{
+		{"post", "/search", "SearchRequest", "SearchResponse"},
+		{"post", "/monitors", "MonitorCreateRequest", "MonitorCreateResponse"},
+		{"get", "/monitors", "", "MonitorListResponse"},
+		{"patch", "/monitors/{id}", "MonitorUpdateRequest", "MonitorUpdateResponse"},
+		{"delete", "/monitors/{id}", "", "MonitorDeleteResponse"},
+		{"post", "/monitors/{id}/trigger", "", "MonitorTriggerResponse"},
+		{"get", "/monitors/{id}/runs/{run_id}", "", "MonitorRunResponse"},
+	}
+	for _, c := range cases {
+		req, res, err := doc.OperationRefs(c.method, c.path)
+		if err != nil || req != c.req || res != c.res {
+			t.Errorf("OperationRefs(%s %s) = %q, %q, %v", c.method, c.path, req, res, err)
+		}
+	}
+	if _, _, err := doc.OperationRefs("put", "/monitors"); err == nil {
+		t.Error("OperationRefs(put /monitors) succeeded")
+	}
+}
+
+func TestDocQueryParams(t *testing.T) {
+	doc := loadSnapshot(t)
+	got, err := doc.QueryParams("get", "/monitors/{id}/runs")
+	want := []QueryParam{
+		{Name: "cursor", Kind: KindString},
+		{Name: "limit", Kind: KindInteger, Bounds: "minimum=1 maximum=100"},
+		{Name: "only_changes", Kind: KindBoolean},
+		{Name: "order_by", Kind: KindString, Enum: []string{"time_desc", "time_asc"}},
+		{Name: "status", Kind: KindString, Enum: []string{"queued", "processing", "completed", "skipped", "failed"}},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("QueryParams(runs) = %+v, %v", got, err)
+	}
+	// The {id} path parameter, given by $ref, is not a query parameter.
+	if got, err := doc.QueryParams("get", "/monitors/{id}"); err != nil || len(got) != 0 {
+		t.Errorf("QueryParams(get) = %+v, %v", got, err)
+	}
+}
+
+func TestDocWebhookRequestRef(t *testing.T) {
+	doc := loadSnapshot(t)
+	if got, err := doc.WebhookRequestRef("monitor.run.completed"); err != nil || got != "MonitorWebhookPayload" {
+		t.Errorf("WebhookRequestRef = %q, %v", got, err)
+	}
+	if _, err := doc.WebhookRequestRef("nope"); err == nil {
+		t.Error("WebhookRequestRef(nope) succeeded")
 	}
 }

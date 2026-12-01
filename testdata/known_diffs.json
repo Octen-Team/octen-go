@@ -6,5 +6,9 @@
   {
     "path": "BroadSearchResponse.msg",
     "reason": "Returned by the server but absent from the public OpenAPI schema."
+  },
+  {
+    "path": "MonitorUpdateRequest.webhook.url#required",
+    "reason": "The spec marks webhook.url required on update, but the server accepts {\"rotate_secret\": true} alone for a monitor that already has a webhook, as the Monitor Webhooks docs show. The SDK sends url only when set."
   }
 ]

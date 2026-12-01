@@ -241,3 +241,37 @@ func TestApplyKnownDiffs(t *testing.T) {
 		t.Errorf("variant entry not applied: %q", got)
 	}
 }
+
+func TestDiffMapsAndScalarUnions(t *testing.T) {
+	str := &Schema{Kind: KindString}
+	mapOf := func(v *Schema) *Schema { return &Schema{Kind: KindMap, Values: v} }
+	obj := func(props map[string]*Schema) *Object { return &Object{Properties: props} }
+	got := Diff(obj(map[string]*Schema{"m": mapOf(&Schema{Kind: KindInteger})}), obj(map[string]*Schema{"m": mapOf(str)}), Request)
+	if !reflect.DeepEqual(got, []string{".m{*}: type mismatch (sdk integer, spec string)"}) {
+		t.Errorf("map values: %q", got)
+	}
+	got = Diff(obj(map[string]*Schema{"m": mapOf(str)}), obj(map[string]*Schema{"m": {Kind: KindObject, Object: &Object{FreeForm: true}}}), Response)
+	if !reflect.DeepEqual(got, []string{".m: type mismatch (sdk map, spec object)"}) {
+		t.Errorf("map vs free-form: %q", got)
+	}
+	union := &Schema{Kind: KindString, Scalars: []string{"boolean", "number", "string"}}
+	if got := Diff(obj(map[string]*Schema{"v": {Kind: KindRaw, Nullable: true}}), obj(map[string]*Schema{"v": union}), Response); len(got) != 0 {
+		t.Errorf("raw vs scalar union: %q", got)
+	}
+	got = Diff(obj(map[string]*Schema{"v": union}), obj(map[string]*Schema{"v": str}), Response)
+	if !reflect.DeepEqual(got, []string{".v: scalar types mismatch (sdk [boolean number string], spec [])"}) {
+		t.Errorf("scalar union narrowed: %q", got)
+	}
+}
+
+// A "#required" entry excuses a field the SDK sends as optional although the spec requires it.
+func TestApplyKnownDiffsRequired(t *testing.T) {
+	known := []KnownDiff{{Path: "Req.w.url#required", Reason: "r"}}
+	if got := ApplyKnownDiffs("Req", []string{".w.url: required mismatch (sdk false, spec true)"}, known); len(got) != 0 {
+		t.Errorf("not applied: %q", got)
+	}
+	got := ApplyKnownDiffs("Req", []string{".w.url: required mismatch (sdk true, spec false)"}, known)
+	if len(got) != 2 {
+		t.Errorf("the other direction must stay a failure and the entry is stale: %q", got)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 	"unicode/utf16"
@@ -139,6 +140,19 @@ func (v *topLevelValue) UnmarshalJSON(b []byte) error {
 // judgeResponse returns (nil, object) for a successful envelope and an *APIError otherwise.
 // A 2xx is a success only if the body is a non-empty JSON object whose code is not a non-zero number.
 // On a 2xx only the top level is decoded, so a large data object (Embedding vectors) is scanned but not built.
+// webhookSecret matches a Monitor webhook signing secret. A create or update body that becomes an
+// error still holds a new secret, and errors end up in logs.
+var webhookSecret = regexp.MustCompile(`octen_whsec_[0-9A-Za-z]+`)
+
+func maskSecrets(s string) string { return webhookSecret.ReplaceAllString(s, "octen_whsec_***") }
+
+func maskSecretBytes(b []byte) []byte {
+	if !webhookSecret.Match(b) {
+		return b
+	}
+	return webhookSecret.ReplaceAll(b, []byte("octen_whsec_***"))
+}
+
 func judgeResponse(status int, h http.Header, body []byte) (*APIError, map[string]topLevelValue) {
 	text := stripBOM(body)
 	if status >= 200 && status < 300 {
@@ -152,9 +166,9 @@ func judgeResponse(status int, h http.Header, body []byte) (*APIError, map[strin
 	e := &APIError{
 		StatusCode: status,
 		Code:       extractCode(parsed),
-		Message:    extractMessage(parsed, string(text), status),
+		Message:    maskSecrets(extractMessage(parsed, string(text), status)),
 		RequestID:  extractRequestID(h, parsed),
-		Body:       body,
+		Body:       maskSecretBytes(body),
 	}
 	if status == 429 {
 		e.RetryAfter = retryAfterRounded(h, time.Now())

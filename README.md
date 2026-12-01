@@ -1,8 +1,8 @@
 # octen-go
 
-Official Go SDK for the [Octen](https://docs.octen.ai) search and extract API. It has no dependencies outside the standard library and needs Go 1.22 or newer.
+Official Go SDK for the [Octen](https://docs.octen.ai) API. It has no dependencies outside the standard library and needs Go 1.22 or newer.
 
-It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News Search, Business Search, Pulse Search, Place Search, Image Search, Video Search (invite-only beta), Design Search, Extract, Embedding and VL Embedding.
+It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News Search, Business Search, Pulse Search, Place Search, Image Search, Video Search (invite-only beta), Design Search, Extract, Embedding and VL Embedding, plus the nine operations of the [Monitor API](#monitor-api) and webhook signature verification.
 
 - [Install](#install)
 - [Quick start](#quick-start)
@@ -19,7 +19,7 @@ It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News
 ## Install
 
 ```bash
-go get github.com/Octen-Team/octen-go@v0.5.0
+go get github.com/Octen-Team/octen-go@v0.6.0
 ```
 
 Create an API key in your Octen account and either pass it with `octen.WithAPIKey` or set the `OCTEN_API_KEY` environment variable. Surrounding whitespace is trimmed from the key.
@@ -287,6 +287,89 @@ Embedding notes: `Data.Results[i].Index` is the position in `Input`. `InputType`
 
 `BusinessEntity` is a union of `Company` and `Person`, selected by the entity's `type`. For a `type` this version does not know, or a missing one, only `Type` and `Raw` are filled, so a new entity type never breaks decoding: always keep a `default` branch. `Raw` holds the entity's original JSON, and `json.Marshal` writes it back unchanged, so a decoded response can be stored and decoded again. An entity built by hand without `Raw` marshals as its `Company` or `Person`.
 
+### Monitor API
+
+A monitor watches a **topic** (new results for a search query) or up to 10 **pages** (changes to their content) on a schedule, and records an event when something worth knowing changes. Events reach you by webhook, by email, or by reading them with `ListEvents`. Each account can have up to 30 monitors.
+
+```go
+m, err := client.Monitors.Create(ctx, octen.MonitorCreateParams{
+	Type:      "topic",
+	Topic:     &octen.MonitorTopicOptions{Query: "solid-state battery breakthroughs"},
+	Condition: octen.String("a substantive new development"),
+	Schedule:  &octen.MonitorSchedule{Interval: octen.String("1d")},
+})
+if err != nil {
+	log.Fatal(err)
+}
+id := m.Data.MonitorID
+
+events, err := client.Monitors.ListEvents(ctx, id, octen.MonitorListEventsParams{Limit: octen.Int(20)})
+if err == nil {
+	for _, e := range events.Data.Events {
+		fmt.Println(e.ChangeStatus, e.Title, e.URL)
+	}
+}
+
+_, err = client.Monitors.Update(ctx, id, octen.MonitorUpdateParams{Status: octen.String("paused")}) // stop scheduled runs
+_, err = client.Monitors.Update(ctx, id, octen.MonitorUpdateParams{Status: octen.String("active")}) // resume them
+_, err = client.Monitors.Delete(ctx, id)                                                            // can't be undone
+```
+
+A page monitor sets `Type: "page"` and `Page: &octen.MonitorPageOptions{URLs: []string{...}}` instead of `Topic`.
+
+| Method | Endpoint |
+|---|---|
+| `Monitors.Create(ctx, params)` | `POST /monitors` |
+| `Monitors.List(ctx, params)` | `GET /monitors` |
+| `Monitors.Get(ctx, monitorID)` | `GET /monitors/{id}` |
+| `Monitors.Update(ctx, monitorID, params)` | `PATCH /monitors/{id}` |
+| `Monitors.Delete(ctx, monitorID)` | `DELETE /monitors/{id}` |
+| `Monitors.Trigger(ctx, monitorID)` | `POST /monitors/{id}/trigger` |
+| `Monitors.ListRuns(ctx, monitorID, params)` | `GET /monitors/{id}/runs` |
+| `Monitors.GetRun(ctx, monitorID, runID)` | `GET /monitors/{id}/runs/{run_id}` |
+| `Monitors.ListEvents(ctx, monitorID, params)` | `GET /monitors/{id}/events` |
+
+List methods return `Data.NextCursor`; pass it as `Cursor` for the next page, and an empty value means the last page. `List` can page by number instead: with `PageNo`, `NextCursor` is always empty and `Data.Total` counts the matching monitors.
+
+**`Update` sends only what you set.** Pointer fields left `nil` are not sent. `Condition`, `Webhook`, `Email`, `Metadata`, every `Topic` field except `Query`, and `Page.OutputSchema` are `octen.Nullable` values with three states: the zero value leaves the field unchanged, `octen.Null[T]()` sends `null` to clear it (a `Topic` field goes back to its default), and `octen.Value(v)` sets it. `Webhook: octen.Value(octen.MonitorWebhookUpdate{RotateSecret: octen.Bool(true)})` rotates the signing secret without changing the URL; changing only the URL of an existing webhook keeps its secret and returns none. A replacement `Schedule` needs `Interval` or `Cron`.
+
+**Writes are not retried after they may have been sent.** `Create`, `Update`, `Delete` and `Trigger` are retried only on HTTP 429 or a dial or DNS error: the API has no idempotency key, so a retried `Create` could leave two monitors. After a timeout or a 5xx on one of them, check with `Get` or `List` before trying again. They also refuse an `Idempotency-Key` or `X-Idempotency-Key` header with a `*ValidationError` (see [Retries and timeouts](#retries-and-timeouts)).
+
+**Local checks** (`*ValidationError` before sending, with `Field` naming the path): `Type` is `"topic"` or `"page"` and has its settings; `Topic.Query` is not blank and is at most 500 characters; `Page.URLs` has 1 to 10 http(s) URLs of at most 2048 bytes, each with a host and no control characters; an output schema has at most 20 fields with valid names and types; `Name` is at most 256 and `Condition` at most 1000 characters; `Metadata` has at most 8 pairs, keys up to 16 and values up to 512 characters; `Email.To` has 1 to 5 addresses; a webhook URL is https; `Schedule` has `Interval` or `Cron`, not both; `Limit` is 1 to 100 (1 to 20 for events); `PageNo` is 1 to 10000 and not combined with `Cursor`; ids are not blank, `.`, `..` or invalid UTF-8, and are escaped in the path.
+
+**Common error codes** (`APIError.Code`): `409101` a run is still in progress (`Trigger`), `409103` the monitor is paused (`Trigger`; resume it first), `409102` a concurrent update conflicted (safe to retry yourself), `429101` less than 3 seconds since the last manual trigger, `404101` the monitor does not exist.
+
+**Verifying webhooks.** With a webhook, `Create` (or `Update` adding one, or rotating the secret) returns `Data.Webhook.Secret` once. Store it and verify each delivery against the raw request body:
+
+```go
+const maxBody = 10 << 20 // a run with full page content can be large; pick a limit that fits yours
+
+http.HandleFunc("/octen/webhook", func(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if len(body) > maxBody { // a cut body can't match its signature, so refuse it instead
+		http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err := octen.VerifyWebhook(body, r.Header, os.Getenv("OCTEN_WEBHOOK_SECRET")); err != nil {
+		http.Error(w, "invalid signature", http.StatusUnauthorized) // errors.Is(err, octen.ErrWebhookVerification)
+		return
+	}
+	var payload octen.MonitorWebhookPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		http.Error(w, "bad payload", http.StatusBadRequest)
+		return
+	}
+	// One delivery per run: deduplicate on (payload.MonitorID, payload.RunID).
+	w.WriteHeader(http.StatusNoContent)
+})
+```
+
+`VerifyWebhook` checks `X-Octen-Signature` (HMAC-SHA256, compared in constant time) and rejects an `X-Octen-Timestamp` more than 300 seconds from now (`octen.WithWebhookTolerance` changes that). It needs no client or API key. `Data.Webhook.Secret` is an `octen.WebhookSecret`, which prints masked with `fmt` so it does not end up in logs; use `string(secret)` to store it. In run items and events, `Changed` maps each output schema field to its change; `Previous` and `Current` are `json.RawMessage` because they can be a JSON string, number or boolean.
+
 ### Local validation
 
 Before sending anything the SDK checks that `Query` is not blank (surrounding whitespace does not count) and rejects `NaN` and `±Inf` anywhere in the params, because `encoding/json` cannot encode them; both are reported as a `*ValidationError` with the offending field. Image and Video Search instead need exactly one input in `Inputs` (`Field` is `inputs`) whose `Type` is `text` or `image` for Image Search and `text` for Video Search (`inputs[0].type`); a text input needs non-blank `Data` (`inputs[0].data`) and no `URL` (`inputs[0].url`), and an image input needs exactly one of a non-blank `URL` or base64 `Data` (`inputs[0]`); Design Search needs a non-blank `Query` or a non-blank `Images.GroupID` (`Field` is `query`). Extract needs 1 to 20 entries in `URLs` (`Field` is `urls`), each not blank and at most 2048 characters, counted as Unicode code points (`urls[1]` names the offending entry). Embedding needs 1 to 1000 entries in `Input` (`Field` is `input`), none blank (`input[2]`), because the server accepts and bills a blank text. VL Embedding needs a non-blank `Model` (`model`; its value is checked by the server) and 1 to 20 items in `Input.Contents` (`input.contents`), each with exactly one of `Text`, `Image` or `Video` set to a non-blank string (`input.contents[0]`), as the API reference says. Apart from the input `Type` and these limits, it does not check value ranges, lengths or enum values (for example `Count` or `TimeRange`); out-of-range values come back from the server as a 400 and match `ErrBadRequest`. For Extract, an out-of-range `IncludeLinks.MaxLinks` or `Query` (over 500 characters), or an unknown `Mode`, `Format` or `Scope`, comes back as a 400; the server adjusts an out-of-range `Timeout` or `MaxAgeSeconds` to the nearest bound instead.
@@ -401,6 +484,7 @@ Check for `*TimeoutError` with `errors.As` before anything else. `errors.Is(err,
 - Cancellation or a deadline of your own context: the SDK stops immediately.
 - Network errors after the request was sent (a connection reset mid-response, an edge gateway recycling the connection) and any network error that is not a dial or DNS failure.
 - Other 4xx statuses.
+- For Monitor writes (`Create`, `Update`, `Delete`, `Trigger`), a 408 or 5xx: only a 429 or a dial or DNS error is retried. See [Monitor API](#monitor-api).
 
 **Timeouts.** Each attempt gets its own timeout, which covers connecting, sending, and reading the whole response body. Precedence: `WithRequestTimeout`, then an explicit `WithTimeout`, then the endpoint default (30 s; 120 s for Broad Search; the per-URL `Timeout` plus 90 s for Extract). A shorter deadline on your context always wins.
 
@@ -408,10 +492,11 @@ Check for `*TimeoutError` with `errors.As` before anything else. `errors.Is(err,
 
 **Idempotency-Key.** Do not add an `Idempotency-Key` or `X-Idempotency-Key` header with `WithHeader` or `WithRequestHeader`. Go's `net/http` treats a POST that carries either one as replayable and may resend it on its own when a reused connection turns out to be broken, outside the SDK's retry rules. The API does not support idempotency keys, so such a replay can bill the request twice.
 
-**Known residual risk of double billing.** The API has no idempotency keys yet, so two situations can bill a request twice or bill a request that looked like it failed:
+**Known residual risk of double billing.** The API has no idempotency keys yet, so these situations can bill a request twice or bill a request that looked like it failed:
 
 1. An edge gateway or load balancer returns 408, 502, 503 or 504 after the backend already succeeded; the retry then runs and is billed again.
 2. The server records the billing event but fails while writing the response (for example the connection is recycled mid-response). You see a network error, the SDK does not retry it, but the call was billed.
+3. Over HTTP/2, Go's `net/http` itself resends a request whose stream the server or a proxy resets with `PROTOCOL_ERROR` before answering, whatever the method and the SDK's retry settings. If the server had already applied a Monitor write, that resend can create a second monitor or rotate a secret again; check with `Get` or `List` when a write behaves unexpectedly.
 
 Extract follows the same policy and is billed per successful URL. With the default of 3 retries a call is sent up to 4 times. Every retry that can bill follows a response the server already sent (408, 429, 500, 502, 503 or 504); dial and DNS failures are retried too, but those requests never reached the server and are not billed. So in the first case above, the URLs that succeeded can be billed once per attempt: up to 4 times, which for a batch of 20 URLs at the `advanced` rate is up to 80 advanced URL charges. `octen.WithMaxRetries(0)` sends each call once.
 
@@ -456,6 +541,7 @@ Behaviour is aligned with `@octen.ai/sdk`. The differences are:
 - A 2xx whose body is a successful envelope but does not decode into the typed response returns an `*APIError` (`decode response: ...`) that matches no sentinel. The call was billed, and the data is in `Body`, the raw response bytes; do not retry it. The TypeScript SDK does not check response structure and returns such a body untyped.
 - The API key is trimmed of surrounding whitespace, and an empty or blank `WithAPIKey` falls back to `OCTEN_API_KEY`. The TypeScript SDK rejects an explicit empty key.
 - Every network error while dialling is retried (a refused connection, a dial timeout of the transport's dialer, an unreachable network or host), and so is every DNS error. The TypeScript SDK retries only `ECONNREFUSED`, `ENOTFOUND` and `EAI_AGAIN`.
+- Monitor `Update` takes `octen.Nullable` fields where the TypeScript SDK uses `null`, and a webhook secret is an `octen.WebhookSecret` that prints masked. `VerifyWebhook` is synchronous and returns an error; the TypeScript `verifyWebhook` returns a promise.
 - A `Retry-After` HTTP date is parsed strictly with `http.ParseTime` (RFC 1123, RFC 850 or ANSI C format); anything else falls back to the normal backoff. The TypeScript SDK passes any value shaped like an HTTP date to `Date.parse`, which is more lenient.
 
 Everything else that differs follows from Go: methods take a `context.Context` instead of an `AbortSignal`, errors are values matched with `errors.Is` and `errors.As`, and request fields are typed structs.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -36,6 +37,8 @@ type Client struct {
 	Embedding *EmbeddingService
 	// VLEmbedding serves the VL Embedding endpoint (1 to 20 text, image or video items per call).
 	VLEmbedding *VLEmbeddingService
+	// Monitors serves the Monitor API: monitors that watch a search topic or web pages on a schedule.
+	Monitors *MonitorsService
 }
 
 // NewClient builds a client from the options. Invalid configuration, or a missing API key,
@@ -74,6 +77,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		Extract:      &ExtractService{c: c},
 		Embedding:    &EmbeddingService{c: c},
 		VLEmbedding:  &VLEmbeddingService{c: c},
+		Monitors:     &MonitorsService{c: c},
 	}, nil
 }
 
@@ -83,21 +87,29 @@ type core struct {
 	timeout   time.Duration
 }
 
-// call validates params, posts them to path and decodes the response into R. The attempt
-// timeout is the per-request one, else an explicit client one, else def.
+// call validates params, posts them to path and decodes the response into R.
 func call[R any](ctx context.Context, c *core, path string, params any, def time.Duration, opts []RequestOption) (*R, []byte, error) {
 	if err := validateParams(params); err != nil {
 		return nil, nil, err
 	}
+	return do[R](ctx, c, http.MethodPost, path, nil, params, false, def, opts)
+}
+
+// do sends body as JSON (none when body is nil) and decodes the response into R. The attempt
+// timeout is the per-request one, else an explicit client one, else def.
+func do[R any](ctx context.Context, c *core, method, path string, query url.Values, body any, nonIdempotent bool, def time.Duration, opts []RequestOption) (*R, []byte, error) {
 	var rc requestConfig
 	for _, opt := range opts {
 		if err := opt(&rc); err != nil {
 			return nil, nil, err
 		}
 	}
-	body, err := encodeBody(params)
-	if err != nil {
-		return nil, nil, err
+	var payload []byte
+	if body != nil {
+		var err error
+		if payload, err = encodeBody(body); err != nil {
+			return nil, nil, err
+		}
 	}
 	timeout := def
 	switch {
@@ -107,7 +119,7 @@ func call[R any](ctx context.Context, c *core, path string, params any, def time
 		timeout = c.timeout
 	}
 
-	res, err := c.transport.postResponse(ctx, path, body, timeout, rc.headers)
+	res, err := c.transport.send(ctx, method, path, query, payload, nonIdempotent, timeout, rc.headers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -135,8 +147,8 @@ func decodeError(res *attemptResult, cause error) *APIError {
 	return &APIError{
 		StatusCode: res.status,
 		Code:       extractCode(parsed),
-		Message:    "decode response: " + cause.Error(),
+		Message:    maskSecrets("decode response: " + cause.Error()),
 		RequestID:  extractRequestID(res.header, parsed),
-		Body:       res.body,
+		Body:       maskSecretBytes(res.body),
 	}
 }

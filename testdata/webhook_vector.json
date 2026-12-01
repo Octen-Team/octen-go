@@ -1,0 +1,7 @@
+{
+ "secret": "octen_whsec_000G40O40K30E209185GO38E1S8124GJ2GAHC5OO34D1M70T3OFG",
+ "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "timestamp": "1794873600",
+ "signature": "sha256=9309edb5b4a823db5b205c61bfdc2eac893de3a02917780efc3b11a34d3966c5",
+ "body": "{\"event_type\":\"monitor.run.completed\",\"monitor_id\":\"mon_123\",\"run_id\":\"run_789\",\"detected_at\":\"2026-11-16T14:00:07.123Z\",\"metadata\":{\"team\":\"pricing\"},\"items\":[{\"event_type\":\"monitor.change\",\"run_id\":\"run_789\",\"detected_at\":\"2026-11-16T14:00:07.120Z\",\"event_id\":\"evt_1\",\"url\":\"https://shop.example.com/products/widget-pro\",\"title\":\"Widget Pro – Example Shop\",\"change_status\":\"changed\",\"fields\":{\"price\":849},\"judgment\":{\"meaningful\":true,\"confidence\":\"high\",\"reason\":\"price: 999 → 849 (-15.0%) (price change \\u003c -10%)\"},\"changed\":{\"price\":{\"previous\":999,\"current\":849,\"delta\":-150,\"pct\":-0.1502,\"changed\":true}},\"previous_detected_at\":\"2026-11-16T13:00:05.002Z\",\"full_content\":\"Widget Pro\\nPrice: $849.00\\nIn stock\"}]}"
+}
