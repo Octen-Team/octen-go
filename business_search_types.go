@@ -10,6 +10,14 @@ type BusinessEntityOptions struct {
 	MaxNews       *int  `json:"max_news,omitempty"`
 }
 
+// BusinessRecordOptions controls the records returned from SEC filings. Records are on unless
+// Enable is false; Count is 1 to 20 (default 5), and empty Sources searches every source ("edgar").
+type BusinessRecordOptions struct {
+	Enable  *bool    `json:"enable,omitempty"`
+	Count   *int     `json:"count,omitempty"`
+	Sources []string `json:"sources,omitempty" enum:"edgar"`
+}
+
 // BusinessSearchParams is the request body of BusinessSearch.
 type BusinessSearchParams struct {
 	Query          string                 `json:"query"`
@@ -24,6 +32,7 @@ type BusinessSearchParams struct {
 	Highlight      *HighlightOptions      `json:"highlight,omitempty"`
 	FullContent    *FullContentOptions    `json:"full_content,omitempty"`
 	Entities       *BusinessEntityOptions `json:"entities,omitempty"`
+	Records        *BusinessRecordOptions `json:"records,omitempty"`
 }
 
 // BusinessImage is an image attached to a business result.
@@ -217,11 +226,42 @@ func (e BusinessEntity) MarshalJSON() ([]byte, error) {
 	return []byte("null"), nil
 }
 
-// BusinessSearchData is the data object of a business search response.
+// BusinessRecordIdentifiers are the identifiers of a company in a filing; StockTicker is set
+// only for listed companies.
+type BusinessRecordIdentifiers struct {
+	SecCIK      string `json:"sec_cik,omitempty"`
+	StockTicker string `json:"stock_ticker,omitempty"`
+}
+
+// BusinessRecordEntity is a company or person in a filing. Role is "issuer" (the company that
+// issued the securities) or "filer" (who filed it); Identifiers is returned only for a company.
+type BusinessRecordEntity struct {
+	Type        string                     `json:"type,omitempty"`
+	Role        string                     `json:"role,omitempty"`
+	Name        string                     `json:"name,omitempty"`
+	Identifiers *BusinessRecordIdentifiers `json:"identifiers,omitempty"`
+}
+
+// BusinessRecord is a passage from a filing. TimePublished is when the SEC accepted the filing,
+// Highlight and FullContent are returned only when enabled in the request, and Facts vary by form type.
+type BusinessRecord struct {
+	Source        string                 `json:"source,omitempty"`
+	Title         string                 `json:"title,omitempty"`
+	URL           string                 `json:"url,omitempty"`
+	Highlight     string                 `json:"highlight,omitempty"`
+	FullContent   string                 `json:"full_content,omitempty"`
+	TimePublished string                 `json:"time_published,omitempty"`
+	Entities      []BusinessRecordEntity `json:"entities,omitempty"`
+	Facts         map[string]any         `json:"facts,omitempty"`
+}
+
+// BusinessSearchData is the data object of a business search response. Records are passages from
+// SEC filings, not deduplicated against Results.
 type BusinessSearchData struct {
 	Query    string                 `json:"query,omitempty"`
 	Results  []BusinessSearchResult `json:"results,omitempty"`
 	Entities []BusinessEntity       `json:"entities,omitempty"`
+	Records  []BusinessRecord       `json:"records,omitempty"`
 }
 
 // BusinessSearchUsage reports the billable work of a business search call.

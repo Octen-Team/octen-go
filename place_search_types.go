@@ -4,8 +4,7 @@ import "encoding/json"
 
 // PlaceCardOptions controls place cards in a place search.
 type PlaceCardOptions struct {
-	Count      *int `json:"count,omitempty"`
-	MaxReviews *int `json:"max_reviews,omitempty"`
+	Count *int `json:"count,omitempty"`
 }
 
 // PlaceWebSearchOptions controls the optional web search that accompanies a place search.

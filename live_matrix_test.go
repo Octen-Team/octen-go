@@ -333,11 +333,11 @@ func TestLiveMatrixPulseSearch(t *testing.T) {
 
 func TestLiveMatrixPlaceSearch(t *testing.T) {
 	c := liveClient(t)
-	t.Run("coordinates_radius_count_max_reviews_within_radius", func(t *testing.T) {
+	t.Run("coordinates_radius_count_within_radius", func(t *testing.T) {
 		start := time.Now()
 		res, err := c.PlaceSearch.Search(liveContext(t), octen.PlaceSearchParams{
 			Query: "coffee shop", Latitude: octen.Float64(47.6062), Longitude: octen.Float64(-122.3321), Radius: octen.Int(2000),
-			Places:    &octen.PlaceCardOptions{Count: octen.Int(1), MaxReviews: octen.Int(1)},
+			Places:    &octen.PlaceCardOptions{Count: octen.Int(1)},
 			WebSearch: &octen.PlaceWebSearchOptions{Enable: octen.Bool(false)},
 		})
 		if err != nil {

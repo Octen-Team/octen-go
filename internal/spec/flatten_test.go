@@ -389,7 +389,8 @@ func TestDocQueryParams(t *testing.T) {
 	want := []QueryParam{
 		{Name: "cursor", Kind: KindString},
 		{Name: "limit", Kind: KindInteger, Bounds: "minimum=1 maximum=100"},
-		{Name: "only_changes", Kind: KindBoolean},
+		{Name: "only_changed", Kind: KindBoolean},
+		{Name: "only_notified", Kind: KindBoolean},
 		{Name: "order_by", Kind: KindString, Enum: []string{"time_desc", "time_asc"}},
 		{Name: "status", Kind: KindString, Enum: []string{"queued", "processing", "completed", "skipped", "failed"}},
 	}

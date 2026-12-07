@@ -142,18 +142,20 @@ type MonitorListData struct {
 	Total      int               `json:"total,omitempty"`
 }
 
-// MonitorListItem is a monitor in a List page.
+// MonitorListItem is a monitor in a List page. PauseReason, returned only when paused, is user,
+// fetch_failed (after repeated failures) or insufficient_balance.
 type MonitorListItem struct {
-	MonitorID string                 `json:"monitor_id,omitempty"`
-	Name      string                 `json:"name,omitempty"`
-	Type      string                 `json:"type,omitempty"`
-	Status    string                 `json:"status,omitempty"`
-	CreatedAt string                 `json:"created_at,omitempty"`
-	Schedule  *MonitorScheduleConfig `json:"schedule,omitempty"`
-	Condition *string                `json:"condition,omitempty"`
-	Query     string                 `json:"query,omitempty"`
-	URLs      []string               `json:"urls,omitempty"`
-	LastRun   *MonitorLastRun        `json:"last_run,omitempty"`
+	MonitorID   string                 `json:"monitor_id,omitempty"`
+	Name        string                 `json:"name,omitempty"`
+	Type        string                 `json:"type,omitempty"`
+	Status      string                 `json:"status,omitempty"`
+	PauseReason string                 `json:"pause_reason,omitempty"`
+	CreatedAt   string                 `json:"created_at,omitempty"`
+	Schedule    *MonitorScheduleConfig `json:"schedule,omitempty"`
+	Condition   *string                `json:"condition,omitempty"`
+	Query       string                 `json:"query,omitempty"`
+	URLs        []string               `json:"urls,omitempty"`
+	LastRun     *MonitorLastRun        `json:"last_run,omitempty"`
 }
 
 // MonitorLastRun is the latest run.
@@ -404,13 +406,15 @@ type MonitorRunItem struct {
 	Judgment           *MonitorJudgment              `json:"judgment,omitempty"`
 }
 
-// MonitorRunItemRule is the result of a measurable condition.
+// MonitorRunItemRule is the result of a measurable condition. Unknown says why it couldn't be
+// evaluated (such as missing_field or eval_error); Satisfied then keeps the previous run's result.
 type MonitorRunItemRule struct {
-	Satisfied bool `json:"satisfied,omitempty"`
+	Satisfied bool   `json:"satisfied,omitempty"`
+	Unknown   string `json:"unknown,omitempty"`
 }
 
 // MonitorFieldChange is how one output_schema field changed. Previous and Current hold a JSON
-// string, number or boolean.
+// string, number, boolean or null: Previous is null on the first run, Current when extraction failed.
 type MonitorFieldChange struct {
 	Previous json.RawMessage `json:"previous,omitempty"`
 	Current  json.RawMessage `json:"current,omitempty"`

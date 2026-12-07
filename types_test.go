@@ -317,7 +317,7 @@ func TestBusinessEntityEdgeCases(t *testing.T) {
 func TestUndocumentedFieldsAbsent(t *testing.T) {
 	banned := map[string]bool{
 		"topic": true, "include_videos": true, "context": true,
-		"num_highlights": true, "sentences_per_highlight": true, "html_snippet": true,
+		"num_highlights": true, "sentences_per_highlight": true, "html_snippet": true, "max_reviews": true,
 	}
 	seen := map[reflect.Type]bool{}
 	var walk func(path string, typ reflect.Type)
@@ -405,6 +405,38 @@ func TestEnumTagsOnRequestFields(t *testing.T) {
 	check(reflect.TypeOf(ExtractParams{}), "Mode", "standard,advanced,auto")
 	check(reflect.TypeOf(ExtractParams{}), "Format", "markdown,text")
 	check(reflect.TypeOf(ExtractLinksOptions{}), "Scope", "prefer_internal,prefer_external")
+	check(reflect.TypeOf(BusinessRecordOptions{}), "Sources", "edgar")
+}
+
+// Records are on by default, so Enable: false must reach the server.
+func TestBusinessRecordOptionsBody(t *testing.T) {
+	got := mustMarshal(t, BusinessSearchParams{Query: "q", Records: &BusinessRecordOptions{Enable: Bool(false)}})
+	if got != `{"query":"q","records":{"enable":false}}` {
+		t.Errorf("disabled records: %s", got)
+	}
+	got = mustMarshal(t, BusinessSearchParams{Query: "q", Records: &BusinessRecordOptions{Enable: Bool(true), Count: Int(20), Sources: []string{"edgar"}}})
+	if got != `{"query":"q","records":{"enable":true,"count":20,"sources":["edgar"]}}` {
+		t.Errorf("records: %s", got)
+	}
+}
+
+// Field names and nesting follow the BusinessRecord schema of the public OpenAPI (2026-12-07).
+func TestBusinessSearchRecordsDecode(t *testing.T) {
+	body := `{"request_id":"r","data":{"query":"q","records":[{"source":"edgar","title":"10-K","url":"u",
+		"highlight":"h","full_content":"f","time_published":"2026-11-03T20:15:00Z",
+		"entities":[{"type":"company","role":"issuer","name":"Acme","identifiers":{"sec_cik":"1","stock_ticker":"ACM"}},
+		{"type":"person","role":"filer","name":"Jane Roe"}],"facts":{"form_type":"4","shares":100}}]}}`
+	var r BusinessSearchResponse
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	rec := r.Data.Records[0]
+	co, person := rec.Entities[0], rec.Entities[1]
+	if rec.Source != "edgar" || rec.TimePublished != "2026-11-03T20:15:00Z" || rec.Facts["shares"] != float64(100) ||
+		co.Role != "issuer" || co.Identifiers.SecCIK != "1" || co.Identifiers.StockTicker != "ACM" ||
+		person.Type != "person" || person.Identifiers != nil {
+		t.Errorf("records: %+v", r.Data.Records)
+	}
 }
 
 // A decoded response must survive json.Marshal and json.Unmarshal, so callers can cache it.

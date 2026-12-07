@@ -97,9 +97,9 @@ func TestMonitorRequests(t *testing.T) {
 			return err
 		}, monitorSeen{"POST", "/monitors/mon_1/trigger", "", ""}, nil},
 		{"M7 list runs", "list_runs", func(c *Client) error {
-			_, err := c.Monitors.ListRuns(monCtx, "mon_1", MonitorListRunsParams{Status: String("completed"), OrderBy: String("time_asc"), OnlyChanges: Bool(true), Limit: Int(10), Cursor: String("c")})
+			_, err := c.Monitors.ListRuns(monCtx, "mon_1", MonitorListRunsParams{Status: String("completed"), OrderBy: String("time_asc"), OnlyChanged: Bool(true), OnlyNotified: Bool(false), Limit: Int(10), Cursor: String("c")})
 			return err
-		}, monitorSeen{"GET", "/monitors/mon_1/runs?cursor=c&limit=10&only_changes=true&order_by=time_asc&status=completed", "", ""}, nil},
+		}, monitorSeen{"GET", "/monitors/mon_1/runs?cursor=c&limit=10&only_changed=true&only_notified=false&order_by=time_asc&status=completed", "", ""}, nil},
 		{"M8 get run", "get_run", func(c *Client) error {
 			_, err := c.Monitors.GetRun(monCtx, "mon_1", "run_9")
 			return err
@@ -141,6 +141,29 @@ func TestMonitorResponsesDecode(t *testing.T) {
 	}
 }
 
+// Field names follow the public OpenAPI (2026-12-07): MonitorListItem.pause_reason,
+// MonitorRunItem.rule.unknown, and MonitorFieldChange values that may be null.
+func TestMonitorResponsesDecodeNewFields(t *testing.T) {
+	var list MonitorListResponse
+	if err := json.Unmarshal([]byte(`{"request_id":"r","data":{"monitors":[{"monitor_id":"m","status":"paused","pause_reason":"insufficient_balance"}]}}`), &list); err != nil {
+		t.Fatal(err)
+	}
+	if got := list.Data.Monitors[0].PauseReason; got != "insufficient_balance" {
+		t.Errorf("pause_reason = %q", got)
+	}
+	var run MonitorRunResponse
+	body := `{"request_id":"r","data":{"items":[{"url":"u","rule":{"satisfied":false,"unknown":"missing_field"},
+		"changed":{"price":{"previous":null,"current":12.5,"changed":true}}}]}}`
+	if err := json.Unmarshal([]byte(body), &run); err != nil {
+		t.Fatal(err)
+	}
+	item := run.Data.Items[0]
+	ch := item.Changed["price"]
+	if item.Rule == nil || item.Rule.Unknown != "missing_field" || string(ch.Previous) != "null" || string(ch.Current) != "12.5" {
+		t.Errorf("run item: %+v", item)
+	}
+}
+
 // M4b: changing only the URL returns the webhook without a secret.
 func TestMonitorUpdateWithoutSecret(t *testing.T) {
 	c, _ := newMonitorStub(t, 200, monitorFixture(t, "update_change_url"))
@@ -172,7 +195,10 @@ func TestMonitorUpdateTriState(t *testing.T) {
 		params MonitorUpdateParams
 		want   string
 	}{
-		{"T1 value", MonitorUpdateParams{Name: String("x")}, `{"name":"x"}`},
+		{"T1 value", MonitorUpdateParams{Name: Value("x")}, `{"name":"x"}`},
+		{"T1 name null regenerates", MonitorUpdateParams{Name: Null[string]()}, `{"name":null}`},
+		{"T1 name empty regenerates", MonitorUpdateParams{Name: Value("")}, `{"name":""}`},
+		{"type", MonitorUpdateParams{Type: String("topic")}, `{"type":"topic"}`},
 		{"T2 condition null", MonitorUpdateParams{Condition: Null[string]()}, `{"condition":null}`},
 		{"T2 condition value", MonitorUpdateParams{Condition: Value("c")}, `{"condition":"c"}`},
 		{"T3 webhook null", MonitorUpdateParams{Webhook: Null[MonitorWebhookUpdate]()}, `{"webhook":null}`},
@@ -189,13 +215,13 @@ func TestMonitorUpdateTriState(t *testing.T) {
 		{"empty update", MonitorUpdateParams{}, `{}`},
 		{"no HTML escaping", MonitorUpdateParams{Condition: Value("a<b & c>d")}, `{"condition":"a<b & c>d"}`},
 		{"every top-level field", MonitorUpdateParams{
-			Status: String("active"), Name: String("n"), Condition: Value("c"),
+			Status: String("active"), Name: Value("n"), Type: String("page"), Condition: Value("c"),
 			Page:     &MonitorPageUpdate{URLs: []string{"https://example.com/"}},
 			Schedule: &MonitorSchedule{Interval: String("1d")},
 			Webhook:  Value(MonitorWebhookUpdate{URL: String("https://example.com/h")}),
 			Email:    Value(MonitorEmailParams{To: []string{"a@example.com"}}),
 			Metadata: Value(map[string]string{"k": "v"}),
-		}, `{"status":"active","name":"n","condition":"c","page":{"urls":["https://example.com/"]},"schedule":{"interval":"1d"},"webhook":{"url":"https://example.com/h"},"email":{"to":["a@example.com"]},"metadata":{"k":"v"}}`},
+		}, `{"status":"active","name":"n","type":"page","condition":"c","page":{"urls":["https://example.com/"]},"schedule":{"interval":"1d"},"webhook":{"url":"https://example.com/h"},"email":{"to":["a@example.com"]},"metadata":{"k":"v"}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -332,6 +358,10 @@ func TestMonitorLocalValidation(t *testing.T) {
 			_, err := c.Monitors.Update(monCtx, "mon_1", MonitorUpdateParams{Metadata: Value(meta(9))})
 			return err
 		}, "metadata"},
+		{"update name length", func(c *Client) error {
+			_, err := c.Monitors.Update(monCtx, "mon_1", MonitorUpdateParams{Name: Value(monRepeat("n", 257))})
+			return err
+		}, "name"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -676,19 +706,19 @@ func TestMonitorWriteNotRetriedAfterResponseArrived(t *testing.T) {
 
 // A saved patch decodes back to the same three states.
 func TestMonitorUpdateParamsJSONRoundTrip(t *testing.T) {
-	in := `{"name":"n","condition":null,"webhook":{"rotate_secret":true},"email":null,"metadata":{"team":"ops"},"topic":{"include_domains":null,"include_images":false}}`
+	in := `{"name":null,"type":"topic","condition":null,"webhook":{"rotate_secret":true},"email":null,"metadata":{"team":"ops"},"topic":{"include_domains":null,"include_images":false}}`
 	var p MonitorUpdateParams
 	if err := json.Unmarshal([]byte(in), &p); err != nil {
 		t.Fatal(err)
 	}
-	if !p.Condition.IsNull() || !p.Email.IsNull() || !p.Webhook.IsSet() || p.Webhook.IsNull() || p.Status != nil {
+	if !p.Name.IsNull() || p.Type == nil || !p.Condition.IsNull() || !p.Email.IsNull() || !p.Webhook.IsSet() || p.Webhook.IsNull() || p.Status != nil {
 		t.Fatalf("decoded %+v", p)
 	}
 	out, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(out) != `{"name":"n","condition":null,"topic":{"include_domains":null,"include_images":false},"webhook":{"rotate_secret":true},"email":null,"metadata":{"team":"ops"}}` {
+	if string(out) != `{"name":null,"type":"topic","condition":null,"topic":{"include_domains":null,"include_images":false},"webhook":{"rotate_secret":true},"email":null,"metadata":{"team":"ops"}}` {
 		t.Fatalf("re-encoded %s", out)
 	}
 }
