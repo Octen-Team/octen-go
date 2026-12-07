@@ -19,7 +19,7 @@ It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News
 ## Install
 
 ```bash
-go get github.com/Octen-Team/octen-go@v0.6.0
+go get github.com/Octen-Team/octen-go@v0.7.0
 ```
 
 Create an API key in your Octen account and either pass it with `octen.WithAPIKey` or set the `OCTEN_API_KEY` environment variable. Surrounding whitespace is trimmed from the key.
@@ -116,7 +116,7 @@ if err == nil && news.Data != nil {
 	}
 }
 
-// Business Search: POST /business-search (company and person entity cards)
+// Business Search: POST /business-search (company and person entity cards, SEC filing records)
 biz, err := client.Search.BusinessSearch(ctx, octen.BusinessSearchParams{
 	Query: "Example Semiconductor quarterly results",
 	Count: octen.Int(5),
@@ -126,6 +126,7 @@ biz, err := client.Search.BusinessSearch(ctx, octen.BusinessSearchParams{
 		MaxActivities: octen.Int(5),
 		MaxNews:       octen.Int(5),
 	},
+	Records: &octen.BusinessRecordOptions{Count: octen.Int(3)}, // on by default; Enable: octen.Bool(false) turns them off
 })
 if err == nil && biz.Data != nil {
 	for _, e := range biz.Data.Entities {
@@ -140,6 +141,9 @@ if err == nil && biz.Data != nil {
 			// The server may add new entity types; Type and Raw are still filled.
 			fmt.Println("other entity type", e.Type, string(e.Raw))
 		}
+	}
+	for _, r := range biz.Data.Records {
+		fmt.Println("filing", r.Title, r.TimePublished, r.URL)
 	}
 }
 
@@ -329,9 +333,9 @@ A page monitor sets `Type: "page"` and `Page: &octen.MonitorPageOptions{URLs: []
 | `Monitors.GetRun(ctx, monitorID, runID)` | `GET /monitors/{id}/runs/{run_id}` |
 | `Monitors.ListEvents(ctx, monitorID, params)` | `GET /monitors/{id}/events` |
 
-List methods return `Data.NextCursor`; pass it as `Cursor` for the next page, and an empty value means the last page. `List` can page by number instead: with `PageNo`, `NextCursor` is always empty and `Data.Total` counts the matching monitors.
+List methods return `Data.NextCursor`; pass it as `Cursor` for the next page, and an empty value means the last page. `List` can page by number instead: with `PageNo`, `NextCursor` is always empty and `Data.Total` counts the matching monitors. `ListRuns` filters with `OnlyChanged` (runs with changes, `items_changed` > 0) and `OnlyNotified` (runs that generated events, `items_notified` > 0).
 
-**`Update` sends only what you set.** Pointer fields left `nil` are not sent. `Condition`, `Webhook`, `Email`, `Metadata`, every `Topic` field except `Query`, and `Page.OutputSchema` are `octen.Nullable` values with three states: the zero value leaves the field unchanged, `octen.Null[T]()` sends `null` to clear it (a `Topic` field goes back to its default), and `octen.Value(v)` sets it. `Webhook: octen.Value(octen.MonitorWebhookUpdate{RotateSecret: octen.Bool(true)})` rotates the signing secret without changing the URL; changing only the URL of an existing webhook keeps its secret and returns none. A replacement `Schedule` needs `Interval` or `Cron`.
+**`Update` sends only what you set.** Pointer fields left `nil` are not sent. `Name`, `Condition`, `Webhook`, `Email`, `Metadata`, every `Topic` field except `Query`, and `Page.OutputSchema` are `octen.Nullable` values with three states: the zero value leaves the field unchanged, `octen.Null[T]()` sends `null` to clear it (a `Topic` field goes back to its default, and a cleared `Name` is regenerated from the updated settings, as is `""`), and `octen.Value(v)` sets it. `Type` can't be changed: sending the current type has no effect, and a different one returns `400100`. `Webhook: octen.Value(octen.MonitorWebhookUpdate{RotateSecret: octen.Bool(true)})` rotates the signing secret without changing the URL; changing only the URL of an existing webhook keeps its secret and returns none. A replacement `Schedule` needs `Interval` or `Cron`.
 
 **Writes are not retried after they may have been sent.** `Create`, `Update`, `Delete` and `Trigger` are retried only on HTTP 429 or a dial or DNS error: the API has no idempotency key, so a retried `Create` could leave two monitors. After a timeout or a 5xx on one of them, check with `Get` or `List` before trying again. They also refuse an `Idempotency-Key` or `X-Idempotency-Key` header with a `*ValidationError` (see [Retries and timeouts](#retries-and-timeouts)).
 

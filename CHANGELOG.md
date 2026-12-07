@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.7.0
+
+Request and response types now match the public API reference of 2026-12-07 (`testdata/openapi.json`).
+
+### Breaking
+
+- `PlaceCardOptions.MaxReviews` (`places.max_reviews`) is removed: it is not part of the public API reference. Remove it from your calls; the response types never modelled the reviews it returned.
+- `MonitorListRunsParams.OnlyChanges` (`only_changes`) is removed; the API no longer documents it. Use `OnlyChanged` (`only_changed`) for runs with changes (`items_changed` > 0), or `OnlyNotified` (`only_notified`) for runs that generated events (`items_notified` > 0). Until 2026-12-03 the server filtered `only_changes` the way `only_notified` does; since then it treats it as `only_changed`.
+- `MonitorUpdateParams.Name` is now `octen.Nullable[string]` instead of `*string`, like `Condition`, so it can be sent as `null`. Replace `Name: octen.String("x")` with `Name: octen.Value("x")`.
+
+### Added
+
+- Business Search records: `BusinessSearchParams.Records` (`BusinessRecordOptions`: `Enable`, `Count` 1 to 20, `Sources` with `"edgar"`) and `BusinessSearchData.Records` (`BusinessRecord`, `BusinessRecordEntity`, `BusinessRecordIdentifiers`): passages from SEC filings. Records are on by default; set `Enable: octen.Bool(false)` to leave them out.
+- `MonitorListRunsParams.OnlyChanged` and `OnlyNotified`.
+- `MonitorUpdateParams.Type`. A monitor's type can't be changed: sending the current type has no effect, a different one returns `400100`.
+- `MonitorUpdateParams.Name` set to `octen.Null[string]()` or `octen.Value("")` regenerates the name from the updated settings.
+- `MonitorListItem.PauseReason` (`user`, `fetch_failed` or `insufficient_balance`, returned only when paused).
+- `MonitorRunItemRule.Unknown`: why a measurable condition couldn't be evaluated (such as `missing_field` or `eval_error`).
+- `MonitorFieldChange.Previous` and `Current` are documented as possibly `null` (on the first run, or when extraction failed); they are `json.RawMessage`, which holds `null` as is.
+
 ## 0.6.0
 
 - New service: `Client.Monitors`, the Monitor API, with all nine operations: `Create` (`POST /monitors`), `List` (`GET /monitors`), `Get`, `Update` (`PATCH`), `Delete`, `Trigger` (`POST /monitors/{id}/trigger`), `ListRuns`, `GetRun` and `ListEvents`. Request, response and query parameter types are checked against the public OpenAPI spec; `testdata/known_diffs.json` records that `Update` may rotate a webhook secret without a URL, as the server allows.

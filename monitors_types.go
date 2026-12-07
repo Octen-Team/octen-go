@@ -208,10 +208,13 @@ type MonitorWebhookUpdate struct {
 }
 
 // MonitorUpdateParams is the request body of Update; only the fields you set are sent. Status is
-// "active" or "paused". Null clears Condition, Webhook, Email or Metadata.
+// "active" or "paused". Null clears Condition, Webhook, Email or Metadata; Null or "" for Name
+// regenerates it from the updated settings. Type can't be changed: the current type has no effect,
+// a different one returns 400100.
 type MonitorUpdateParams struct {
 	Status    *string                        `json:"status,omitempty" enum:"active,paused"`
-	Name      *string                        `json:"name,omitempty"`
+	Name      Nullable[string]               `json:"name"`
+	Type      *string                        `json:"type,omitempty"`
 	Condition Nullable[string]               `json:"condition"`
 	Topic     *MonitorTopicUpdate            `json:"topic,omitempty"`
 	Page      *MonitorPageUpdate             `json:"page,omitempty"`
@@ -282,12 +285,15 @@ func (p MonitorUpdateParams) validate() error {
 			return err
 		}
 	}
-	var condition *string
+	var name, condition *string
+	if n, ok := p.Name.Get(); ok {
+		name = &n
+	}
 	if c, ok := p.Condition.Get(); ok {
 		condition = &c
 	}
 	metadata, _ := p.Metadata.Get()
-	return checkMonitorCommon(p.Name, condition, metadata)
+	return checkMonitorCommon(name, condition, metadata)
 }
 
 // MonitorListParams filters List. Use Cursor from the previous page's NextCursor, or PageNo, not both.
@@ -313,13 +319,15 @@ func (p MonitorListParams) query() (url.Values, error) {
 }
 
 // MonitorListRunsParams filters ListRuns. Status is queued, processing, completed, skipped or
-// failed; OrderBy is time_desc (the default) or time_asc.
+// failed; OrderBy is time_desc (the default) or time_asc. OnlyChanged keeps runs with changes
+// (items_changed > 0), OnlyNotified runs that generated events (items_notified > 0).
 type MonitorListRunsParams struct {
-	Status      *string `url:"status" enum:"queued,processing,completed,skipped,failed"`
-	OrderBy     *string `url:"order_by" enum:"time_desc,time_asc"`
-	OnlyChanges *bool   `url:"only_changes"`
-	Limit       *int    `url:"limit"`
-	Cursor      *string `url:"cursor"`
+	Status       *string `url:"status" enum:"queued,processing,completed,skipped,failed"`
+	OrderBy      *string `url:"order_by" enum:"time_desc,time_asc"`
+	OnlyChanged  *bool   `url:"only_changed"`
+	OnlyNotified *bool   `url:"only_notified"`
+	Limit        *int    `url:"limit"`
+	Cursor       *string `url:"cursor"`
 }
 
 func (p MonitorListRunsParams) query() (url.Values, error) {

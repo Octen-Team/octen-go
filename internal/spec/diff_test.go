@@ -221,17 +221,17 @@ func TestParseKnownDiffs(t *testing.T) {
 }
 
 func TestApplyKnownDiffs(t *testing.T) {
-	known := []KnownDiff{{Path: "Req.opts.max_reviews", Reason: "r"}, {Path: "Other.x", Reason: "r"}}
-	diffs := []string{".opts.max_reviews: " + MsgSDKOnly, ".opts.count: in spec but not in SDK"}
+	known := []KnownDiff{{Path: "Req.opts.max_widgets", Reason: "r"}, {Path: "Other.x", Reason: "r"}}
+	diffs := []string{".opts.max_widgets: " + MsgSDKOnly, ".opts.count: in spec but not in SDK"}
 	got := ApplyKnownDiffs("Req", diffs, known)
 	if !reflect.DeepEqual(got, []string{"Req.opts.count: in spec but not in SDK"}) {
 		t.Errorf("ApplyKnownDiffs = %q", got)
 	}
 	// An entry for this root that no longer matches an SDK-only field is itself a failure.
 	got = ApplyKnownDiffs("Req", nil, known)
-	wantOne(t, got, "Req.opts.max_reviews", "known_diffs")
+	wantOne(t, got, "Req.opts.max_widgets", "known_diffs")
 	// Known entries never excuse fields missing from the SDK.
-	got = ApplyKnownDiffs("Req", []string{".opts.max_reviews: in spec but not in SDK"}, known)
+	got = ApplyKnownDiffs("Req", []string{".opts.max_widgets: in spec but not in SDK"}, known)
 	if len(got) != 2 {
 		t.Errorf("ApplyKnownDiffs = %q, want the missing field and the stale entry", got)
 	}

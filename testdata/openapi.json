@@ -706,7 +706,7 @@
     "/business-search": {
       "post": {
         "summary": "Business Search",
-        "description": "Searches the web for business content. The companies and people behind the query are also returned as entity cards.",
+        "description": "Searches the web for business content. The companies and people behind the query are also returned as entity cards, and the matching passages from SEC filings as records.",
         "operationId": "business-search",
         "x-mint": {
           "href": "/api-reference/business-search",
@@ -763,6 +763,20 @@
                     },
                     "entities": {
                       "enable": false
+                    }
+                  }
+                },
+                "records": {
+                  "summary": "Filing Records",
+                  "value": {
+                    "query": "Example Semiconductor insider stock sales",
+                    "count": 5,
+                    "records": {
+                      "enable": true,
+                      "count": 5,
+                      "sources": [
+                        "edgar"
+                      ]
                     }
                   }
                 }
@@ -881,6 +895,37 @@
                                 }
                               }
                             ]
+                          }
+                        ],
+                        "records": [
+                          {
+                            "source": "edgar",
+                            "title": "EXAMPLE SEMICONDUCTOR CORP 8-K, 2026-08-26, EX-99.1: Example Semiconductor Announces Financial Results for Second Quarter Fiscal 2027",
+                            "url": "https://www.sec.gov/Archives/edgar/data/1234567/000123456726000042/exsc-ex991.htm",
+                            "highlight": "Record revenue for the second quarter, up 106% from a year ago...",
+                            "time_published": "2026-08-26T20:20:51Z",
+                            "entities": [
+                              {
+                                "type": "company",
+                                "role": "issuer",
+                                "name": "EXAMPLE SEMICONDUCTOR CORP",
+                                "identifiers": {
+                                  "sec_cik": "0001234567",
+                                  "stock_ticker": "XNAS:EXSC"
+                                }
+                              }
+                            ],
+                            "facts": {
+                              "form": "8-K",
+                              "accession": "0001234567-26-000042",
+                              "event_date": "2026-08-26",
+                              "exhibit": "EX-99.1",
+                              "items": [
+                                "2.02 Results of Operations and Financial Condition",
+                                "9.01 Financial Statements and Exhibits"
+                              ],
+                              "section": "EX-99.1 › Example Semiconductor Announces Financial Results for Second Quarter Fiscal 2027"
+                            }
                           }
                         ]
                       },
@@ -3140,15 +3185,15 @@
                         }
                       ],
                       "queries": [
-                        "2026 global AI chip market trends",
+                        "Latest trends and major players in the global AI chip market in 2026",
+                        "global AI chip market trends 2026",
+                        "major players in AI semiconductor industry 2026",
                         "AI chip market share 2026",
-                        "top AI chip manufacturers 2026",
-                        "NVIDIA AI chip dominance 2026",
-                        "AMD AI chip strategy 2026"
+                        "NVIDIA AI chip market dominance 2026"
                       ],
                       "search_results": [
                         {
-                          "query": "2026 global AI chip market trends",
+                          "query": "Latest trends and major players in the global AI chip market in 2026",
                           "results": [
                             {
                               "title": "AI Chip Market Size to Exceed USD 1354.35 Billion by 2035",
@@ -3160,7 +3205,8 @@
                               "time_last_crawled": "2026-04-02T03:18:46Z"
                             }
                           ],
-                          "latency": 69
+                          "latency": 69,
+                          "source": "premier"
                         },
                         {
                           "query": "AI chip market share 2026",
@@ -3198,10 +3244,12 @@
                       ],
                       "meta": {
                         "usage": {
-                          "num_search_queries": 20,
+                          "num_search_queries": 4,
                           "prompt_tokens": 35351,
                           "completion_tokens": 942,
-                          "total_tokens": 36293
+                          "total_tokens": 36293,
+                          "full_content_extra_count": 0,
+                          "num_premier_search_queries": 1
                         },
                         "latency": 24048
                       }
@@ -3216,6 +3264,7 @@
                       "created": 1775361600,
                       "model": "anthropic/claude-sonnet-5.5",
                       "queries": [
+                        "What are the latest developments in quantum computing?",
                         "latest quantum computing developments 2026",
                         "quantum computing breakthroughs 2026"
                       ]
@@ -3308,7 +3357,9 @@
                           "num_search_queries": 2,
                           "prompt_tokens": 2664,
                           "completion_tokens": 78,
-                          "total_tokens": 2742
+                          "total_tokens": 2742,
+                          "full_content_extra_count": 0,
+                          "num_premier_search_queries": 1
                         },
                         "latency": 3565
                       }
@@ -4333,7 +4384,7 @@
                       "index": 2,
                       "delta": {
                         "type": "text_delta",
-                        "text": "Beijing is cloudy turning sunny today, with a high of 32\u00b0C."
+                        "text": "Beijing is cloudy turning sunny today, with a high of 32 degrees."
                       }
                     }
                   },
@@ -4893,7 +4944,7 @@
     "/v1/videos": {
       "post": {
         "summary": "Generate a video",
-        "description": "Generates a video from a text prompt, optionally guided by reference images.",
+        "description": "Generates a video from a text prompt, optionally guided by reference images or videos.",
         "operationId": "post-video",
         "x-mint": {
           "href": "/api-reference/post-video",
@@ -6330,14 +6381,24 @@
             "description": "Newest first or oldest first."
           },
           {
-            "name": "only_changes",
+            "name": "only_changed",
             "in": "query",
             "required": false,
             "schema": {
               "type": "boolean",
               "default": false
             },
-            "description": "If true, returns only runs with changes."
+            "description": "If true, returns only runs with changes (`items_changed` greater than 0)."
+          },
+          {
+            "name": "only_notified",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "If true, returns only runs that generated events (`items_notified` greater than 0)."
           },
           {
             "name": "limit",
@@ -7629,7 +7690,7 @@
               "maxLength": 60
             },
             "maxItems": 1200,
-            "description": "A list of domains to specifically include in the search results. The `site:` query operator adds to this list. Applies to `results` only; entity cards do not support domain filtering.",
+            "description": "A list of domains to specifically include in the search results. The `site:` query operator adds to this list. Applies to `results` only; entity cards and records do not support domain filtering.",
             "example": [
               "reuters.com",
               "bloomberg.com"
@@ -7642,7 +7703,7 @@
               "maxLength": 60
             },
             "maxItems": 1200,
-            "description": "A list of domains to specifically exclude from the search results. The `-site:` query operator adds to this list. If a domain appears in both `include_domains` and `exclude_domains`, `exclude_domains` takes precedence. Applies to `results` only; entity cards do not support domain filtering.",
+            "description": "A list of domains to specifically exclude from the search results. The `-site:` query operator adds to this list. If a domain appears in both `include_domains` and `exclude_domains`, `exclude_domains` takes precedence. Applies to `results` only; entity cards and records do not support domain filtering.",
             "example": [
               "spam.com",
               "ads.example.net"
@@ -7656,7 +7717,7 @@
               "crawled"
             ],
             "default": "auto",
-            "description": "Determines which time field is used for time filtering. `published` uses time_published; `crawled` uses time_last_crawled. Results missing this field are excluded when filtering by time. Applies to `results` only; entity cards do not support time filtering."
+            "description": "Determines which time field is used for time filtering. `published` uses time_published; `crawled` uses time_last_crawled. Results missing this field are excluded when filtering by time. Applies to `results` and `records`; entity cards do not support time filtering."
           },
           "time_range": {
             "type": "string",
@@ -7710,7 +7771,7 @@
               ]
             },
             "default": [],
-            "description": "A list of languages to restrict results to, as ISO 639-1 codes. Applies to `results` only; entity cards do not support language filtering.",
+            "description": "A list of languages to restrict results to, as ISO 639-1 codes. Applies to `results` only; entity cards and records do not support language filtering.",
             "example": [
               "en",
               "zh"
@@ -7724,6 +7785,9 @@
           },
           "entities": {
             "$ref": "#/components/schemas/BusinessEntityOptions"
+          },
+          "records": {
+            "$ref": "#/components/schemas/BusinessRecordOptions"
           }
         }
       },
@@ -7756,6 +7820,35 @@
             "minimum": 1,
             "maximum": 20,
             "description": "Maximum number of related news items to return per entity card."
+          }
+        }
+      },
+      "BusinessRecordOptions": {
+        "type": "object",
+        "description": "Controls the records returned from SEC filings.",
+        "properties": {
+          "enable": {
+            "type": "boolean",
+            "default": true,
+            "description": "If true, returns data.records."
+          },
+          "count": {
+            "type": "integer",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Maximum number of records to return."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "edgar"
+              ]
+            },
+            "default": [],
+            "description": "A list of data sources to search. If empty, all available sources are searched.\n\n- `edgar`: SEC EDGAR filings."
           }
         }
       },
@@ -7806,6 +7899,13 @@
             "items": {
               "$ref": "#/components/schemas/BusinessEntity"
             }
+          },
+          "records": {
+            "type": "array",
+            "description": "A list of records: passages from SEC filings that match the query. Returned only when records.enable is true. Records are not deduplicated against results.",
+            "items": {
+              "$ref": "#/components/schemas/BusinessRecord"
+            }
           }
         }
       },
@@ -7855,6 +7955,92 @@
             "description": "In-body images of the page, in order of appearance.",
             "items": {
               "$ref": "#/components/schemas/BusinessImage"
+            }
+          }
+        }
+      },
+      "BusinessRecord": {
+        "type": "object",
+        "description": "A single record: a passage from a filing.",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "edgar"
+            ],
+            "description": "The data source of the record."
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the filing."
+          },
+          "url": {
+            "type": "string",
+            "description": "The URL of the original filing."
+          },
+          "highlight": {
+            "type": "string",
+            "description": "Query-relevant highlight snippets. Returned only if highlight.enable is true."
+          },
+          "full_content": {
+            "type": "string",
+            "description": "Full raw page content. Returned only if full_content.enable is true."
+          },
+          "time_published": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time the SEC accepted the filing, in ISO 8601."
+          },
+          "entities": {
+            "type": "array",
+            "description": "The companies and people the filing involves.",
+            "items": {
+              "$ref": "#/components/schemas/BusinessRecordEntity"
+            }
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Key facts extracted from the passage. Fields vary by form type and passage."
+          }
+        }
+      },
+      "BusinessRecordEntity": {
+        "type": "object",
+        "description": "A company or person in the filing.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "company",
+              "person"
+            ],
+            "description": "The kind of entity."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "issuer",
+              "filer"
+            ],
+            "description": "The entity's role in the filing.\n\n- `issuer`: the company that issued the securities.\n- `filer`: the person or company that filed it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The company or person name."
+          },
+          "identifiers": {
+            "type": "object",
+            "description": "Identifiers for the company. Returned only when `type` is `company`.",
+            "properties": {
+              "sec_cik": {
+                "type": "string",
+                "description": "SEC Central Index Key."
+              },
+              "stock_ticker": {
+                "type": "string",
+                "description": "Stock ticker. Returned only for listed companies."
+              }
             }
           }
         }
@@ -11438,7 +11624,7 @@
             "type": "array",
             "description": "Search results grouped by query. Each sub-query has a corresponding result group.",
             "items": {
-              "$ref": "#/components/schemas/SearchResultGroup"
+              "$ref": "#/components/schemas/AnswerSearchResultGroup"
             }
           },
           "references": {
@@ -11446,6 +11632,13 @@
             "description": "All search results as one numbered list, in the same order as `search_results`.",
             "items": {
               "$ref": "#/components/schemas/AnswerReference"
+            }
+          },
+          "places": {
+            "type": "array",
+            "description": "A list of place cards, one per place. Returned only when the searches return place cards.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerPlace"
             }
           },
           "meta": {
@@ -11476,6 +11669,31 @@
           "latency": {
             "type": "integer",
             "description": "Search latency for this query in milliseconds."
+          }
+        }
+      },
+      "AnswerSearchResultGroup": {
+        "type": "object",
+        "description": "A group of search results for a single sub-query.",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The sub-query that produced these results."
+          },
+          "results": {
+            "type": "array",
+            "description": "The search results for this sub-query.",
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            }
+          },
+          "latency": {
+            "type": "integer",
+            "description": "Search latency for this query in milliseconds."
+          },
+          "source": {
+            "type": "string",
+            "description": "Set to `premier` when this sub-query was searched with Web Search Premier. Omitted otherwise."
           }
         }
       },
@@ -11514,6 +11732,77 @@
           }
         }
       },
+      "AnswerPlace": {
+        "type": "object",
+        "description": "A single place card. Fields that cannot be resolved are omitted.",
+        "properties": {
+          "num": {
+            "type": "integer",
+            "description": "Reference index of the place's website; cited in the answer as `[^N]`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the place."
+          },
+          "category": {
+            "type": "string",
+            "description": "The category of the place."
+          },
+          "address": {
+            "type": "string",
+            "description": "The full address."
+          },
+          "latitude": {
+            "type": "number",
+            "description": "Latitude of the place, WGS84."
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Longitude of the place, WGS84."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number in international format.",
+            "example": "+10000000000"
+          },
+          "website": {
+            "type": "string",
+            "description": "The official website."
+          },
+          "opening_hours": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Opening hours in the local time of the place.",
+            "example": [
+              "Mon 09:00-18:00"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "temporarily_closed",
+              "permanently_closed"
+            ],
+            "description": "Opening state at the time of the request, in the local time of the place."
+          },
+          "rating": {
+            "type": "number",
+            "description": "User rating, out of 5."
+          },
+          "review_count": {
+            "type": "integer",
+            "description": "Number of reviews."
+          },
+          "attributes": {
+            "type": "object",
+            "description": "Amenities and services, as key-value pairs with boolean values."
+          }
+        }
+      },
       "AnswerMeta": {
         "type": "object",
         "description": "Metadata for the Answer response.",
@@ -11539,7 +11828,19 @@
         "properties": {
           "num_search_queries": {
             "type": "integer",
-            "description": "Total number of search queries executed across all sub-queries."
+            "description": "Number of search queries executed, excluding Web Search Premier queries."
+          },
+          "num_premier_search_queries": {
+            "type": "integer",
+            "description": "Number of Web Search Premier queries executed."
+          },
+          "num_place_search_queries": {
+            "type": "integer",
+            "description": "Number of billed place search queries. Returned only when `places` is returned."
+          },
+          "full_content_extra_count": {
+            "type": "integer",
+            "description": "Billable full_content results beyond the free allowance."
           },
           "prompt_tokens": {
             "type": "integer",
@@ -11618,7 +11919,7 @@
             "type": "array",
             "description": "Search results grouped by query. Present in `search_done` chunks.",
             "items": {
-              "$ref": "#/components/schemas/SearchResultGroup"
+              "$ref": "#/components/schemas/AnswerSearchResultGroup"
             }
           },
           "references": {
@@ -11626,6 +11927,13 @@
             "description": "All search results as one numbered list, in the same order as `search_results`. Present in `search_done` chunks.",
             "items": {
               "$ref": "#/components/schemas/AnswerReference"
+            }
+          },
+          "places": {
+            "type": "array",
+            "description": "A list of place cards, one per place. Present in `search_done` chunks when the searches return place cards.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerPlace"
             }
           },
           "meta": {
@@ -14993,8 +15301,7 @@
       "VideoGenerationRequest": {
         "type": "object",
         "required": [
-          "model",
-          "prompt"
+          "model"
         ],
         "description": "JSON request body for the Video Generation API.",
         "properties": {
@@ -15003,19 +15310,25 @@
             "enum": [
               "minimax/minimax-h3",
               "bytedance/seedance-2.5",
+              "bytedance/seedance-2.5-flash",
               "google/veo-3.1",
               "google/veo-3.1-fast",
-              "google/veo-3.1-lite"
+              "google/veo-3.1-lite",
+              "alibaba/wan-3.0",
+              "alibaba/wan-3.0-prime",
+              "tencent/vega-video-1.5-lite",
+              "tencent/vega-video-1.5-pro",
+              "sand-ai/magi-2"
             ],
             "description": "The model to use."
           },
           "prompt": {
             "type": "string",
-            "description": "The text description of the video."
+            "description": "The text description of the video. Required unless `draft_video_id` is set."
           },
           "duration": {
             "type": "integer",
-            "description": "Video length in seconds. When omitted, the model default applies."
+            "description": "Video length in seconds. When omitted, the model default applies. Required by Wan 3.0, Vega 1.5, and MAGI-2 models."
           },
           "resolution": {
             "type": "string",
@@ -15053,7 +15366,7 @@
             "items": {
               "$ref": "#/components/schemas/VideoInputReference"
             },
-            "description": "Reference images that guide generation without locking specific frames."
+            "description": "Reference images or videos that guide generation without locking specific frames. Reference videos cannot be combined with `frame_images`."
           },
           "generate_audio": {
             "type": "boolean",
@@ -15063,6 +15376,14 @@
           "seed": {
             "type": "integer",
             "description": "Random seed, for more reproducible results."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Seedance 2.5 only. Set to `true` to render a 480p preview. Omit `resolution` or set it to `480p`."
+          },
+          "draft_video_id": {
+            "type": "string",
+            "description": "Seedance 2.5 only. The `id` of a completed preview to render in 1080p. Can only be combined with `model` and `resolution` set to `1080p`."
           },
           "extra_params": {
             "type": "object",
@@ -15094,13 +15415,15 @@
       },
       "VideoInputReference": {
         "type": "object",
-        "required": [
-          "image"
-        ],
+        "description": "Set either `image` or `video`.",
         "properties": {
           "image": {
             "type": "string",
             "description": "Image URL or base64 data."
+          },
+          "video": {
+            "type": "string",
+            "description": "Video URL (MP4 or MOV). Not supported by Veo 3.1 models."
           }
         }
       },
@@ -15119,6 +15442,14 @@
           "input_image_count": {
             "type": "integer",
             "description": "Number of input images, returned when images were supplied."
+          },
+          "reference_video_seconds": {
+            "type": "number",
+            "description": "Total length of the reference videos in seconds, returned when reference videos were supplied."
+          },
+          "billed_reference_video_seconds": {
+            "type": "integer",
+            "description": "Billed length of the reference videos in seconds, returned by MiniMax H3 and Vega 1.5 Pro when reference videos were supplied."
           }
         }
       },
@@ -16214,12 +16545,19 @@
               "active",
               "paused"
             ],
-            "description": "`paused` stops scheduled runs; `active` resumes them. A monitor paused automatically for low balance stays paused after you top up until you send `active`."
+            "description": "`paused` stops scheduled runs; `active` resumes them. A monitor paused automatically for low balance resumes on its own after you top up."
           },
           "name": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 256,
-            "description": "The monitor name."
+            "description": "The monitor name. Send `null` or an empty string to regenerate it from the updated settings."
+          },
+          "type": {
+            "type": "string",
+            "description": "The monitor type, which can't be changed. Sending the current type has no effect; a different type returns `400100` (`Invalid params: type cannot be changed`)."
           },
           "condition": {
             "type": [
@@ -16699,7 +17037,7 @@
           },
           "pause_reason": {
             "type": "string",
-            "description": "Why the monitor is paused: `user` (manually), `fetch_failed` or `judge_failed` (automatically, after repeated failures), or `insufficient_balance` (automatically, for low balance). Returned only when paused."
+            "description": "Why the monitor is paused: `user` (manually), `fetch_failed` (automatically, after repeated failures), or `insufficient_balance` (automatically, for low balance). Returned only when paused."
           },
           "next_run_at": {
             "type": "string",
@@ -16789,7 +17127,7 @@
           },
           "pause_reason": {
             "type": "string",
-            "description": "Why the monitor is paused: `user` (manually), `fetch_failed` or `judge_failed` (automatically, after repeated failures), or `insufficient_balance` (automatically, for low balance). Returned only when paused."
+            "description": "Why the monitor is paused: `user` (manually), `fetch_failed` (automatically, after repeated failures), or `insufficient_balance` (automatically, for low balance). Returned only when paused."
           },
           "next_run_at": {
             "type": "string",
@@ -16836,6 +17174,10 @@
           "status": {
             "type": "string",
             "description": "`active` or `paused`."
+          },
+          "pause_reason": {
+            "type": "string",
+            "description": "Why the monitor is paused: `user` (manually), `fetch_failed` (automatically, after repeated failures), or `insufficient_balance` (automatically, for low balance). Returned only when paused."
           },
           "created_at": {
             "type": "string",
@@ -16938,11 +17280,11 @@
           },
           "skip_reason": {
             "type": "string",
-            "description": "Why the run was skipped: `overlap` (the previous run is still going), `paused` (the monitor is paused), `insufficient_balance` (low balance), or `stale` (waited in the queue for over 1 hour while the system was busy). After 3 `insufficient_balance` skips in a row, the monitor is paused. Returned only for skipped runs."
+            "description": "Why the run was skipped: `overlap` (the previous run is still going), `paused` (the monitor is paused), `insufficient_balance` (low balance), or `stale` (waited in the queue for over 1 hour while the system was busy). After 3 `insufficient_balance` skips in a row, the monitor is paused. It resumes on its own after you top up. Returned only for skipped runs."
           },
           "error_code": {
             "type": "string",
-            "description": "The error code, such as `fetch_failed`, `judge_failed`, or `timeout`. Returned only for failed runs."
+            "description": "The error code, such as `fetch_failed`, `judge_failed`, `timeout`, or `internal_error` (an internal service error). Returned only for failed runs."
           },
           "items_total": {
             "type": "integer",
@@ -16984,17 +17326,19 @@
             "type": [
               "string",
               "number",
-              "boolean"
+              "boolean",
+              "null"
             ],
-            "description": "The value before the change: the value at the last notification, or the first run's value if there hasn't been one."
+            "description": "The value before the change: the value at the last notification, or the first run's value if there hasn't been one. `null` on the first run (baseline)."
           },
           "current": {
             "type": [
               "string",
               "number",
-              "boolean"
+              "boolean",
+              "null"
             ],
-            "description": "The value after the change."
+            "description": "The value after the change. `null` when the value couldn't be extracted."
           },
           "changed": {
             "type": "boolean",
@@ -17029,7 +17373,30 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why the event was sent, such as `price: 51.77 → 45 (-13.1%) (price < 50)`. The format may change; to read field values, use `changed` or `fields`. Not returned on the first run of a monitor with no condition."
+            "description": "Why the event was sent, such as `price: 51.77 → 45 (-13.1%) (price < 50)` or `Pro plan rises to $25`. The format may change; to read field values, use `changed` or `fields`."
+          }
+        }
+      },
+      "MonitorRunJudgment": {
+        "type": "object",
+        "description": "The judgment result.",
+        "properties": {
+          "meaningful": {
+            "type": "boolean",
+            "description": "Whether the change was judged worth notifying."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "Confidence of the judgment."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the item was or wasn't notified, such as `price: 51.77 → 45 (-13.1%) (price < 50)`, `Pro plan rises to $25`, or `No meaningful change`. The format may change; to read field values, use `changed` or `fields`."
           }
         }
       },
@@ -17075,11 +17442,11 @@
           },
           "filtered": {
             "type": "string",
-            "description": "Why the item wasn't notified, such as `duplicate` (a repeat of a result already pushed) or `stale` (old news published more than 5 days ago; not applied on the first run). Returned only for filtered items on `topic` monitors."
+            "description": "Why the item wasn't notified, such as `duplicate` (a repeat of another result), `stale` (published more than 5 days ago), or `no_time` (on the first run, a result with no publish time). Returned only for filtered items on `topic` monitors."
           },
           "error": {
             "type": "string",
-            "description": "Why the fetch failed, such as `fetch_failed`, `timeout`, `blocked`, or `not_found`. Returned only when `change_status` is `failed`."
+            "description": "Why the fetch failed, such as `fetch_failed`, `timeout`, `blocked`, `not_found`, or `content_unavailable` (the page had no content). Returned only when `change_status` is `failed`. Failed URLs aren't billed."
           },
           "rule": {
             "type": "object",
@@ -17088,6 +17455,10 @@
               "satisfied": {
                 "type": "boolean",
                 "description": "Whether the condition is met."
+              },
+              "unknown": {
+                "type": "string",
+                "description": "Why the condition couldn't be evaluated, such as `missing_field` (field extraction failed) or `eval_error` (the evaluation failed). When present, `satisfied` keeps the previous run's result, or is `false` if there isn't one."
               }
             }
           },
@@ -17134,7 +17505,7 @@
           "judgment": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/MonitorJudgment"
+                "$ref": "#/components/schemas/MonitorRunJudgment"
               }
             ],
             "description": "The judgment result. Not returned for `unchanged`, `failed`, or filtered items."
@@ -17177,11 +17548,11 @@
           },
           "skip_reason": {
             "type": "string",
-            "description": "Why the run was skipped: `overlap` (the previous run is still going), `paused` (the monitor is paused), `insufficient_balance` (low balance), or `stale` (waited in the queue for over 1 hour while the system was busy). After 3 `insufficient_balance` skips in a row, the monitor is paused. Returned only for skipped runs."
+            "description": "Why the run was skipped: `overlap` (the previous run is still going), `paused` (the monitor is paused), `insufficient_balance` (low balance), or `stale` (waited in the queue for over 1 hour while the system was busy). After 3 `insufficient_balance` skips in a row, the monitor is paused. It resumes on its own after you top up. Returned only for skipped runs."
           },
           "error_code": {
             "type": "string",
-            "description": "The error code, such as `fetch_failed`, `judge_failed`, or `timeout`. Returned only for failed runs."
+            "description": "The error code, such as `fetch_failed`, `judge_failed`, `timeout`, or `internal_error` (an internal service error). Returned only for failed runs."
           },
           "items_total": {
             "type": "integer",
@@ -17260,7 +17631,7 @@
           },
           "highlight": {
             "type": "string",
-            "description": "Query-relevant highlight snippets. `topic` monitors only."
+            "description": "Query-relevant highlight snippets. `topic` monitors only. Shortened when the response is too large. Get the full text from Get Monitor Run."
           },
           "images": {
             "type": "array",
