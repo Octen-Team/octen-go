@@ -444,3 +444,41 @@ func dig(doc map[string]any, keys ...string) map[string]any {
 	}
 	return doc
 }
+
+// A path-level parameters array is valid OpenAPI; a request field named description is still a field.
+func TestSearchAgentSchemaEdgeCases(t *testing.T) {
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		change   func(doc map[string]any)
+		wantCode int
+		want     string
+	}{
+		"path-level parameters": {func(doc map[string]any) {
+			dig(doc, "paths", "/v1/agent/{task_id}")["parameters"] = []any{map[string]any{"name": "task_id", "in": "path", "required": true}}
+		}, 0, "No drift"},
+		"new GET parameter": {func(doc map[string]any) {
+			get := dig(doc, "paths", "/v1/agent/{task_id}", "get")
+			get["parameters"] = append(get["parameters"].([]any), map[string]any{"name": "fields", "in": "query", "required": true})
+		}, 1, "GET /v1/agent/{task_id} request"},
+		"field named description": {func(doc map[string]any) {
+			dig(doc, "components", "schemas", "SearchAgentMessage", "properties")["description"] = map[string]any{"type": "string"}
+		}, 1, "SearchAgentMessage"},
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		tc.change(doc)
+		out, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, errOut := runWith(t, writeFile(t, string(out)), snapshotPath)
+		if code != tc.wantCode || !strings.Contains(stdout+errOut, tc.want) {
+			t.Errorf("%s: exit %d, want %d with %q; stdout: %s stderr: %s", name, code, tc.wantCode, tc.want, stdout, errOut)
+		}
+	}
+}

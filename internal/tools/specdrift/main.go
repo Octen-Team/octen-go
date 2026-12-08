@@ -43,7 +43,7 @@ var searchAgentRequestSchemas = []string{"SearchAgentRequest", "SearchAgentMessa
 
 // Also compared as JSON: the operation (request reference and responses), and the prose rule that
 // Create enforces locally (a json_schema schema must be an object).
-var searchAgentExtras = []string{"POST /v1/agent operation (request reference and responses)", "SearchAgentResponseFormat.schema description (Create requires an object schema)"}
+var searchAgentExtras = []string{"POST /v1/agent operation (request reference and responses)", "GET /v1/agent/{task_id} request (parameters and body)", "SearchAgentResponseFormat.schema description (Create requires an object schema)"}
 
 type localCheck struct {
 	path, property, what, why string
@@ -305,7 +305,7 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 		values = append(values, fmt.Sprintf("%+v", params))
 	}
 	var raw struct {
-		Paths      map[string]map[string]map[string]any `json:"paths"`
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
 		Components struct {
 			Schemas map[string]any `json:"schemas"`
 		} `json:"components"`
@@ -320,7 +320,17 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 		}
 		values = append(values, string(b))
 	}
-	op := raw.Paths["/v1/agent"]["post"]
+	var post, get map[string]any
+	for _, o := range []struct {
+		dst          *map[string]any
+		path, method string
+	}{{&post, "/v1/agent", "post"}, {&get, "/v1/agent/{task_id}", "get"}} {
+		if b := raw.Paths[o.path][o.method]; b != nil {
+			if err := json.Unmarshal(b, o.dst); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	var desc any
 	if f, ok := raw.Components.Schemas["SearchAgentResponseFormat"].(map[string]any); ok {
 		if props, ok := f["properties"].(map[string]any); ok {
@@ -329,7 +339,11 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 			}
 		}
 	}
-	for _, v := range []any{stripDocs(map[string]any{"requestBody": op["requestBody"], "responses": op["responses"]}), desc} {
+	for _, v := range []any{
+		stripDocs(map[string]any{"requestBody": post["requestBody"], "responses": post["responses"]}),
+		stripDocs(map[string]any{"parameters": get["parameters"], "requestBody": get["requestBody"]}),
+		desc,
+	} {
 		b, err := json.Marshal(v)
 		if err != nil {
 			return nil, nil, err
@@ -339,6 +353,7 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 	return out, values, nil
 }
 
+// stripDocs drops annotations from schema nodes; keys under "properties" are field names and stay.
 func stripDocs(v any) any {
 	switch n := v.(type) {
 	case map[string]any:
@@ -347,6 +362,13 @@ func stripDocs(v any) any {
 			if k != "description" && k != "example" && k != "examples" {
 				out[k] = stripDocs(c)
 			}
+		}
+		if props, ok := n["properties"].(map[string]any); ok {
+			kept := map[string]any{}
+			for name, c := range props {
+				kept[name] = stripDocs(c)
+			}
+			out["properties"] = kept
 		}
 		return out
 	case []any:
