@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,6 +36,10 @@ var monitorOps = []struct{ method, path string }{
 	{"delete", "/monitors/{id}"}, {"post", "/monitors/{id}/trigger"}, {"get", "/monitors/{id}/runs"},
 	{"get", "/monitors/{id}/runs/{run_id}"}, {"get", "/monitors/{id}/events"},
 }
+
+// The Search Agent request holds a oneOf (message content) and a free-form object (the JSON schema)
+// that Flatten refuses in a request, so these schemas are compared as JSON without descriptions.
+var searchAgentRequestSchemas = []string{"SearchAgentRequest", "SearchAgentMessage", "SearchAgentTextContentBlock", "SearchAgentResponseFormat"}
 
 type localCheck struct {
 	path, property, what, why string
@@ -146,10 +151,17 @@ func run(getenv func(string) string, stdout, stderr io.Writer) (code int) {
 				lc.path, lc.property, lc.what, snapValues[i], liveValues[i], lc.why))
 		}
 	}
-	for i := len(localChecks); i < len(snapValues); i++ {
+	agentStart := len(localChecks) + len(queryLabels)
+	for i := len(localChecks); i < agentStart; i++ {
 		if snapValues[i] != liveValues[i] {
 			diffs = append(diffs, fmt.Sprintf("%s query parameters changed (snapshot %s, live %s); the SDK sends them from typed params",
 				queryLabels[i-len(localChecks)], snapValues[i], liveValues[i]))
+		}
+	}
+	for i := agentStart; i < len(snapValues); i++ {
+		if snapValues[i] != liveValues[i] {
+			diffs = append(diffs, fmt.Sprintf("POST /v1/agent request schema %s changed (snapshot %s, live %s)",
+				searchAgentRequestSchemas[i-agentStart], snapValues[i], liveValues[i]))
 		}
 	}
 	if len(diffs) == 0 {
@@ -242,6 +254,18 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 			out = append(out, flatSchema{name, s.side, obj})
 		}
 	}
+	// POST /v1/agent answers with a oneOf (task or stream chunk); the SDK reads the task branch only.
+	_, taskName, err := doc.OperationRefs("get", "/v1/agent/{task_id}")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, s := range []struct{ label, name string }{{"POST /v1/agent", "SearchAgentResponse"}, {"GET /v1/agent/{task_id}", taskName}} {
+		obj, err := spec.Flatten(doc, s.name, spec.Response)
+		if err != nil {
+			return nil, nil, err
+		}
+		out = append(out, flatSchema{s.label, spec.Response, obj})
+	}
 	payloadName, err := doc.WebhookRequestRef("monitor.run.completed")
 	if err != nil {
 		return nil, nil, err
@@ -271,7 +295,42 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 		}
 		values = append(values, fmt.Sprintf("%+v", params))
 	}
+	var raw struct {
+		Components struct {
+			Schemas map[string]any `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, nil, err
+	}
+	for _, name := range searchAgentRequestSchemas {
+		b, err := json.Marshal(stripDocs(raw.Components.Schemas[name]))
+		if err != nil {
+			return nil, nil, err
+		}
+		values = append(values, string(b))
+	}
 	return out, values, nil
+}
+
+func stripDocs(v any) any {
+	switch n := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, c := range n {
+			if k != "description" && k != "example" && k != "examples" {
+				out[k] = stripDocs(c)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(n))
+		for i, c := range n {
+			out[i] = stripDocs(c)
+		}
+		return out
+	}
+	return v
 }
 
 var queryLabels = func() []string {

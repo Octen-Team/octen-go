@@ -244,6 +244,14 @@ var endpointCalls = []endpointCall{
 		_, err := c.Monitors.ListEvents(context.Background(), "mon_1", MonitorListEventsParams{}, o...)
 		return err
 	}},
+	{"/v1/agent", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.SearchAgent.Create(context.Background(), SearchAgentCreateParams{Messages: []SearchAgentMessage{{Role: "user", Content: "q"}}}, o...)
+		return err
+	}},
+	{"/v1/agent/agent-1", 30 * time.Second, func(c *Client, o ...RequestOption) error {
+		_, err := c.SearchAgent.Get(context.Background(), "agent-1", o...)
+		return err
+	}},
 }
 
 // The effective per-attempt timeout is read off the request context deadline, which the

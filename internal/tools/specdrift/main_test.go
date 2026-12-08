@@ -51,8 +51,8 @@ func TestIdenticalSpecsExitZero(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, errOut)
 	}
-	if !strings.Contains(out, "38 request/response schemas") {
-		t.Errorf("stdout = %q, want the count of 38 compared schemas", out)
+	if !strings.Contains(out, "40 request/response schemas") {
+		t.Errorf("stdout = %q, want the count of 40 compared schemas", out)
 	}
 }
 
@@ -384,5 +384,19 @@ func TestWebhookPayloadFollowsTheWebhookOperation(t *testing.T) {
 	code, _, errOut := runWith(t, repointed, snapshotPath)
 	if code != 1 || !strings.Contains(errOut, "webhook payload") {
 		t.Errorf("repointed webhook body: exit %d; stderr: %s", code, errOut)
+	}
+}
+
+func TestSearchAgentChangesAreDrift(t *testing.T) {
+	for schema, want := range map[string]string{
+		"SearchAgentMessage":          "POST /v1/agent request schema SearchAgentMessage",
+		"SearchAgentResponse":         "POST /v1/agent response",
+		"SearchAgentMeta":             "GET /v1/agent/{task_id} response",
+		"SearchAgentTextContentBlock": "POST /v1/agent request schema SearchAgentTextContentBlock",
+	} {
+		code, _, errOut := runWith(t, mutated(t, schema), snapshotPath)
+		if code != 1 || !strings.Contains(errOut, want) || !strings.Contains(errOut, "brand_new_field") {
+			t.Errorf("%s: exit %d, want 1 naming %q; stderr: %s", schema, code, want, errOut)
+		}
 	}
 }
