@@ -359,7 +359,7 @@ func stripDocs(v any) any {
 	case map[string]any:
 		out := map[string]any{}
 		for k, c := range n {
-			if k != "description" && k != "example" && k != "examples" {
+			if k != "description" && k != "example" && k != "examples" && k != "properties" {
 				out[k] = stripDocs(c)
 			}
 		}
