@@ -400,3 +400,47 @@ func TestSearchAgentChangesAreDrift(t *testing.T) {
 		}
 	}
 }
+
+// The operation itself and the prose rule Create enforces are watched, not only the component schemas.
+func TestSearchAgentOperationChangesAreDrift(t *testing.T) {
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		change func(doc map[string]any)
+		want   string
+	}{
+		"request reference": {func(doc map[string]any) {
+			body := dig(doc, "paths", "/v1/agent", "post", "requestBody", "content", "application/json", "schema")
+			body["$ref"] = "#/components/schemas/SearchAgentResponse"
+		}, "POST /v1/agent operation"},
+		"route removed": {func(doc map[string]any) {
+			delete(dig(doc, "paths", "/v1/agent"), "post")
+		}, "POST /v1/agent operation"},
+		"object rule relaxed": {func(doc map[string]any) {
+			dig(doc, "components", "schemas", "SearchAgentResponseFormat", "properties", "schema")["description"] = "The JSON Schema definition object."
+		}, "SearchAgentResponseFormat.schema description"},
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		tc.change(doc)
+		out, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _, errOut := runWith(t, writeFile(t, string(out)), snapshotPath)
+		if code != 1 || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%s: exit %d, want 1 naming %q; stderr: %s", name, code, tc.want, errOut)
+		}
+	}
+}
+
+func dig(doc map[string]any, keys ...string) map[string]any {
+	for _, k := range keys {
+		doc = doc[k].(map[string]any)
+	}
+	return doc
+}

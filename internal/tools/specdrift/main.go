@@ -41,6 +41,10 @@ var monitorOps = []struct{ method, path string }{
 // that Flatten refuses in a request, so these schemas are compared as JSON without descriptions.
 var searchAgentRequestSchemas = []string{"SearchAgentRequest", "SearchAgentMessage", "SearchAgentTextContentBlock", "SearchAgentResponseFormat"}
 
+// Also compared as JSON: the operation (request reference and responses), and the prose rule that
+// Create enforces locally (a json_schema schema must be an object).
+var searchAgentExtras = []string{"POST /v1/agent operation (request reference and responses)", "SearchAgentResponseFormat.schema description (Create requires an object schema)"}
+
 type localCheck struct {
 	path, property, what, why string
 	read                      func(doc *spec.Doc, schema string) (string, error)
@@ -160,8 +164,13 @@ func run(getenv func(string) string, stdout, stderr io.Writer) (code int) {
 	}
 	for i := agentStart; i < len(snapValues); i++ {
 		if snapValues[i] != liveValues[i] {
-			diffs = append(diffs, fmt.Sprintf("POST /v1/agent request schema %s changed (snapshot %s, live %s)",
-				searchAgentRequestSchemas[i-agentStart], snapValues[i], liveValues[i]))
+			var label string
+			if j := i - agentStart; j < len(searchAgentRequestSchemas) {
+				label = "POST /v1/agent request schema " + searchAgentRequestSchemas[j]
+			} else {
+				label = searchAgentExtras[j-len(searchAgentRequestSchemas)]
+			}
+			diffs = append(diffs, fmt.Sprintf("%s changed (snapshot %s, live %s)", label, snapValues[i], liveValues[i]))
 		}
 	}
 	if len(diffs) == 0 {
@@ -296,6 +305,7 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 		values = append(values, fmt.Sprintf("%+v", params))
 	}
 	var raw struct {
+		Paths      map[string]map[string]map[string]any `json:"paths"`
 		Components struct {
 			Schemas map[string]any `json:"schemas"`
 		} `json:"components"`
@@ -305,6 +315,22 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 	}
 	for _, name := range searchAgentRequestSchemas {
 		b, err := json.Marshal(stripDocs(raw.Components.Schemas[name]))
+		if err != nil {
+			return nil, nil, err
+		}
+		values = append(values, string(b))
+	}
+	op := raw.Paths["/v1/agent"]["post"]
+	var desc any
+	if f, ok := raw.Components.Schemas["SearchAgentResponseFormat"].(map[string]any); ok {
+		if props, ok := f["properties"].(map[string]any); ok {
+			if sc, ok := props["schema"].(map[string]any); ok {
+				desc = sc["description"]
+			}
+		}
+	}
+	for _, v := range []any{stripDocs(map[string]any{"requestBody": op["requestBody"], "responses": op["responses"]}), desc} {
+		b, err := json.Marshal(v)
 		if err != nil {
 			return nil, nil, err
 		}

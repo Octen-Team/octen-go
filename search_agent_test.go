@@ -127,6 +127,7 @@ func TestSearchAgentCreateChecksWhatTheAPIReferenceStates(t *testing.T) {
 		{"unknown role", SearchAgentCreateParams{Messages: []SearchAgentMessage{{Role: "tool", Content: "x"}}}, "messages[0].role"},
 		{"no content", SearchAgentCreateParams{Messages: []SearchAgentMessage{{Role: "user"}}}, "messages[0].content"},
 		{"content of another type", SearchAgentCreateParams{Messages: []SearchAgentMessage{{Role: "user", Content: 5}}}, "messages[0].content"},
+		{"nil block slice", SearchAgentCreateParams{Messages: []SearchAgentMessage{{Role: "user", Content: []SearchAgentTextContentBlock(nil)}}}, "messages[0].content"},
 		{"block that is not text", SearchAgentCreateParams{Messages: []SearchAgentMessage{{Role: "user", Content: []SearchAgentTextContentBlock{{Type: "image"}}}}}, "messages[0].content[0].type"},
 		{"unknown tier", SearchAgentCreateParams{Messages: agentQuestion(), Tier: String("max")}, "tier"},
 		{"json_schema without schema", SearchAgentCreateParams{Messages: agentQuestion(), ResponseFormat: &SearchAgentResponseFormat{Type: String("json_schema")}}, "response_format.schema"},

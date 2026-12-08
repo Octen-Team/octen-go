@@ -53,6 +53,9 @@ func (p SearchAgentCreateParams) validate() error {
 		switch c := m.Content.(type) {
 		case string:
 		case []SearchAgentTextContentBlock:
+			if c == nil { // encoding/json would send null, which the API refuses
+				return &ValidationError{Field: field + ".content", Message: field + ".content must be a string or a []SearchAgentTextContentBlock."}
+			}
 			for j, b := range c {
 				if b.Type != "text" {
 					at := field + ".content[" + strconv.Itoa(j) + "].type"
