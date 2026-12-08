@@ -1,0 +1,12 @@
+{
+  "http_status": 200,
+  "body": {
+    "request_id": "20261208112946643LM8IGJX7AO",
+    "task_id": "agent-fc6032b5ab2fe15ba9416fec0647f732",
+    "tier": "low",
+    "status": "queued",
+    "previous_task_id": null,
+    "stop_reason": null,
+    "created_at": 1796729385
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "http_status": 200,
+  "body": {
+    "request_id": "20261208113012964PO4XI5CL44",
+    "task_id": "agent-0304a34828693eb35d482277f3b814f3",
+    "tier": "low",
+    "status": "succeeded",
+    "previous_task_id": null,
+    "stop_reason": "schema_satisfied",
+    "choices": [
+      {
+        "message": {
+          "role": "assistant",
+          "content": "{\"laureates\":[{\"name\":\"John Clarke\",\"affiliation\":\"University of California, Berkeley, USA\"},{\"name\":\"Michel H. Devoret\",\"affiliation\":\"Yale University; University of California, Santa Barbara; Google Quantum AI, USA\"},{\"name\":\"John M. Martinis\",\"affiliation\":\"University of California, Santa Barbara; Qolab, USA\"}]}",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://www.nobelprize.org/prizes/physics/2025/press-release/",
+                "title": "Press release: Nobel Prize in Physics 2025 - NobelPrize.org",
+                "start_index": 0,
+                "end_index": 316
+              }
+            },
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://www.nobelprize.org/prizes/physics/2025/clarke/facts/",
+                "title": "John Clarke – Facts – 2025 - NobelPrize.org",
+                "start_index": 0,
+                "end_index": 316
+              }
+            },
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://www.nobelprize.org/prizes/physics/2025/devoret/facts/",
+                "title": "Michel H. Devoret – Facts – 2025 - NobelPrize.org",
+                "start_index": 0,
+                "end_index": 316
+              }
+            },
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://www.nobelprize.org/prizes/physics/2025/martinis/facts/",
+                "title": "John M. Martinis – Facts – 2025 - NobelPrize.org",
+                "start_index": 0,
+                "end_index": 316
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "created_at": 1796729402,
+    "completed_at": 1796729411,
+    "meta": {
+      "latency": 9178,
+      "billed_tier": "low",
+      "cost": 0.05
+    }
+  }
+}

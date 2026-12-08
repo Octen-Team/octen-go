@@ -1,0 +1,46 @@
+{
+  "http_status": 200,
+  "body": {
+    "request_id": "20261208112959892T009T34M7U",
+    "task_id": "agent-fc6032b5ab2fe15ba9416fec0647f732",
+    "tier": "low",
+    "status": "succeeded",
+    "previous_task_id": null,
+    "stop_reason": "schema_satisfied",
+    "choices": [
+      {
+        "message": {
+          "role": "assistant",
+          "content": "**The 2025 Nobel Prize in Physics was jointly awarded to John Clarke, Michel H. Devoret and John M. Martinis for discovering macroscopic quantum mechanical tunnelling and energy quantisation in an electric circuit.**[^1]\n\nTheir experiments demonstrated quantum tunnelling and quantised energy levels in a superconducting electrical circuit.[^1]",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://www.nobelprize.org/prizes/physics/2025/press-release/",
+                "title": "Press release: Nobel Prize in Physics 2025 - NobelPrize.org",
+                "start_index": 216,
+                "end_index": 220
+              }
+            },
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://www.nobelprize.org/prizes/physics/2025/press-release/",
+                "title": "Press release: Nobel Prize in Physics 2025 - NobelPrize.org",
+                "start_index": 340,
+                "end_index": 344
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "created_at": 1796729385,
+    "completed_at": 1796729394,
+    "meta": {
+      "latency": 7682,
+      "billed_tier": "low",
+      "cost": 0.05
+    }
+  }
+}

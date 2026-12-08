@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -212,6 +213,7 @@ func TestKnownDiffsRootsAreCompared(t *testing.T) {
 		compared[c.reqName], compared[c.resName] = true, true
 	}
 	compared["MonitorWebhookPayload"] = true
+	compared["SearchAgentResponse"], compared["SearchAgentTask"] = true, true
 	known := loadKnownDiffs(t)
 	if len(known) == 0 {
 		t.Fatal("known_diffs.json is empty; the stale-entry check would be vacuous")
@@ -568,7 +570,140 @@ func TestContractCoversEverySDKMethod(t *testing.T) {
 	for _, cc := range contractCases {
 		listed[cc.httpMethod()+" "+cc.calledPath()] = true
 	}
+	// Compared by TestContractSearchAgent.
+	listed["post /v1/agent"], listed["get /v1/agent/agent-1"] = true, true
 	if !reflect.DeepEqual(called, listed) {
 		t.Fatalf("paths the SDK calls %v differ from contractCases %v", called, listed)
+	}
+}
+
+// The Search Agent request has a oneOf (message content) and a free-form object (the JSON schema) that
+// spec.Flatten refuses in a request, so its fields, required lists and enums are compared directly.
+// Its responses carry no code, msg or data, so they are compared without the envelope check.
+func TestContractSearchAgent(t *testing.T) {
+	doc := loadContractDoc(t)
+	known := loadKnownDiffs(t)
+	for name, typ := range map[string]reflect.Type{
+		"SearchAgentResponse": reflect.TypeOf(SearchAgentResponse{}),
+		"SearchAgentTask":     reflect.TypeOf(SearchAgentTask{}),
+	} {
+		flat, err := spec.Flatten(doc, name, spec.Response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &describer{side: spec.Response}
+		sdk := d.object(typ, name, nil)
+		for _, p := range append(d.problems, spec.ApplyKnownDiffs(name, spec.Diff(sdk, flat, spec.Response), known)...) {
+			t.Error(p)
+		}
+	}
+
+	data, err := os.ReadFile("testdata/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]struct {
+				Required   []string                   `json:"required"`
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	type field struct {
+		Required bool
+		Enum     []string
+	}
+	sdkFields := func(typ reflect.Type) map[string]field {
+		out := map[string]field{}
+		for i := 0; i < typ.NumField(); i++ {
+			f := typ.Field(i)
+			name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+			var enum []string
+			if e, ok := f.Tag.Lookup("enum"); ok {
+				enum = strings.Split(e, ",")
+			}
+			out[name] = field{Required: !hasOption(opts, "omitempty"), Enum: enum}
+		}
+		return out
+	}
+	specFields := func(schema string, skip string) map[string]field {
+		s := raw.Components.Schemas[schema]
+		out := map[string]field{}
+		for name, p := range s.Properties {
+			if name == skip {
+				continue
+			}
+			var prop struct {
+				Enum []string `json:"enum"`
+			}
+			if err := json.Unmarshal(p, &prop); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = field{Required: slices.Contains(s.Required, name), Enum: prop.Enum}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		schema, skip string
+		typ          reflect.Type
+	}{
+		{"SearchAgentRequest", "stream", reflect.TypeOf(SearchAgentCreateParams{})},
+		{"SearchAgentMessage", "", reflect.TypeOf(SearchAgentMessage{})},
+		{"SearchAgentTextContentBlock", "", reflect.TypeOf(SearchAgentTextContentBlock{})},
+		{"SearchAgentResponseFormat", "", reflect.TypeOf(SearchAgentResponseFormat{})},
+	} {
+		if got, want := sdkFields(c.typ), specFields(c.schema, c.skip); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n sdk  %+v\n spec %+v", c.schema, got, want)
+		}
+	}
+	// SearchAgentCreateParams.validate accepts exactly these content shapes.
+	want := `{"oneOf":[{"type":"string"},{"items":{"$ref":"#/components/schemas/SearchAgentTextContentBlock"},"type":"array"}]}`
+	var content map[string]any
+	if err := json.Unmarshal(raw.Components.Schemas["SearchAgentMessage"].Properties["content"], &content); err != nil {
+		t.Fatal(err)
+	}
+	delete(content, "description")
+	if got, _ := json.Marshal(content); string(got) != want {
+		t.Errorf("SearchAgentMessage.content = %s, want %s", got, want)
+	}
+
+	var post struct {
+		RequestBody struct {
+			Content map[string]struct {
+				Schema struct {
+					Ref string `json:"$ref"`
+				} `json:"schema"`
+			} `json:"content"`
+		} `json:"requestBody"`
+		Responses map[string]struct {
+			Content map[string]struct {
+				Schema struct {
+					OneOf []struct {
+						Ref string `json:"$ref"`
+					} `json:"oneOf"`
+				} `json:"schema"`
+			} `json:"content"`
+		} `json:"responses"`
+	}
+	if err := json.Unmarshal(raw.Paths["/v1/agent"]["post"], &post); err != nil {
+		t.Fatal(err)
+	}
+	if got := post.RequestBody.Content["application/json"].Schema.Ref; got != "#/components/schemas/SearchAgentRequest" {
+		t.Errorf("POST /v1/agent request ref = %s", got)
+	}
+	refs := []string{}
+	for _, o := range post.Responses["200"].Content["application/json"].Schema.OneOf {
+		refs = append(refs, o.Ref)
+	}
+	if !slices.Contains(refs, "#/components/schemas/SearchAgentResponse") {
+		t.Errorf("POST /v1/agent 200 oneOf = %v, want SearchAgentResponse among them", refs)
+	}
+	if req, res, err := doc.OperationRefs("get", "/v1/agent/{task_id}"); err != nil || req != "" || res != "SearchAgentTask" {
+		t.Errorf("GET /v1/agent/{task_id} refs = %q, %q, %v", req, res, err)
 	}
 }

@@ -51,8 +51,8 @@ func TestIdenticalSpecsExitZero(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, errOut)
 	}
-	if !strings.Contains(out, "38 request/response schemas") {
-		t.Errorf("stdout = %q, want the count of 38 compared schemas", out)
+	if !strings.Contains(out, "40 request/response schemas") {
+		t.Errorf("stdout = %q, want the count of 40 compared schemas", out)
 	}
 }
 
@@ -384,5 +384,101 @@ func TestWebhookPayloadFollowsTheWebhookOperation(t *testing.T) {
 	code, _, errOut := runWith(t, repointed, snapshotPath)
 	if code != 1 || !strings.Contains(errOut, "webhook payload") {
 		t.Errorf("repointed webhook body: exit %d; stderr: %s", code, errOut)
+	}
+}
+
+func TestSearchAgentChangesAreDrift(t *testing.T) {
+	for schema, want := range map[string]string{
+		"SearchAgentMessage":          "POST /v1/agent request schema SearchAgentMessage",
+		"SearchAgentResponse":         "POST /v1/agent response",
+		"SearchAgentMeta":             "GET /v1/agent/{task_id} response",
+		"SearchAgentTextContentBlock": "POST /v1/agent request schema SearchAgentTextContentBlock",
+	} {
+		code, _, errOut := runWith(t, mutated(t, schema), snapshotPath)
+		if code != 1 || !strings.Contains(errOut, want) || !strings.Contains(errOut, "brand_new_field") {
+			t.Errorf("%s: exit %d, want 1 naming %q; stderr: %s", schema, code, want, errOut)
+		}
+	}
+}
+
+// The operation itself and the prose rule Create enforces are watched, not only the component schemas.
+func TestSearchAgentOperationChangesAreDrift(t *testing.T) {
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		change func(doc map[string]any)
+		want   string
+	}{
+		"request reference": {func(doc map[string]any) {
+			body := dig(doc, "paths", "/v1/agent", "post", "requestBody", "content", "application/json", "schema")
+			body["$ref"] = "#/components/schemas/SearchAgentResponse"
+		}, "POST /v1/agent operation"},
+		"route removed": {func(doc map[string]any) {
+			delete(dig(doc, "paths", "/v1/agent"), "post")
+		}, "POST /v1/agent operation"},
+		"object rule relaxed": {func(doc map[string]any) {
+			dig(doc, "components", "schemas", "SearchAgentResponseFormat", "properties", "schema")["description"] = "The JSON Schema definition object."
+		}, "SearchAgentResponseFormat.schema description"},
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		tc.change(doc)
+		out, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _, errOut := runWith(t, writeFile(t, string(out)), snapshotPath)
+		if code != 1 || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%s: exit %d, want 1 naming %q; stderr: %s", name, code, tc.want, errOut)
+		}
+	}
+}
+
+func dig(doc map[string]any, keys ...string) map[string]any {
+	for _, k := range keys {
+		doc = doc[k].(map[string]any)
+	}
+	return doc
+}
+
+// A path-level parameters array is valid OpenAPI; a request field named description is still a field.
+func TestSearchAgentSchemaEdgeCases(t *testing.T) {
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		change   func(doc map[string]any)
+		wantCode int
+		want     string
+	}{
+		"path-level parameters": {func(doc map[string]any) {
+			dig(doc, "paths", "/v1/agent/{task_id}")["parameters"] = []any{map[string]any{"name": "task_id", "in": "path", "required": true}}
+		}, 0, "No drift"},
+		"new GET parameter": {func(doc map[string]any) {
+			get := dig(doc, "paths", "/v1/agent/{task_id}", "get")
+			get["parameters"] = append(get["parameters"].([]any), map[string]any{"name": "fields", "in": "query", "required": true})
+		}, 1, "GET /v1/agent/{task_id} request"},
+		"field named description": {func(doc map[string]any) {
+			dig(doc, "components", "schemas", "SearchAgentMessage", "properties")["description"] = map[string]any{"type": "string"}
+		}, 1, "SearchAgentMessage"},
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		tc.change(doc)
+		out, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, errOut := runWith(t, writeFile(t, string(out)), snapshotPath)
+		if code != tc.wantCode || !strings.Contains(stdout+errOut, tc.want) {
+			t.Errorf("%s: exit %d, want %d with %q; stdout: %s stderr: %s", name, code, tc.wantCode, tc.want, stdout, errOut)
+		}
 	}
 }

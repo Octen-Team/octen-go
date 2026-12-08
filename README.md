@@ -19,7 +19,7 @@ It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News
 ## Install
 
 ```bash
-go get github.com/Octen-Team/octen-go@v0.7.0
+go get github.com/Octen-Team/octen-go@v0.8.0
 ```
 
 Create an API key in your Octen account and either pass it with `octen.WithAPIKey` or set the `OCTEN_API_KEY` environment variable. Surrounding whitespace is trimmed from the key.
@@ -374,6 +374,49 @@ http.HandleFunc("/octen/webhook", func(w http.ResponseWriter, r *http.Request) {
 
 `VerifyWebhook` checks `X-Octen-Signature` (HMAC-SHA256, compared in constant time) and rejects an `X-Octen-Timestamp` more than 300 seconds from now (`octen.WithWebhookTolerance` changes that). It needs no client or API key. `Data.Webhook.Secret` is an `octen.WebhookSecret`, which prints masked with `fmt` so it does not end up in logs; use `string(secret)` to store it. In run items and events, `Changed` maps each output schema field to its change; `Previous` and `Current` are `json.RawMessage` because they can be a JSON string, number or boolean.
 
+### Search Agent API
+
+The Search Agent answers a question with cited sources, as Markdown or as JSON that matches your schema. `Create` submits a task and returns its `TaskID` right away; `Get` reads the task until `Status` is `succeeded`, `failed` or `cancelled`.
+
+```go
+task, err := client.SearchAgent.Create(ctx, octen.SearchAgentCreateParams{
+	Messages: []octen.SearchAgentMessage{{Role: "user", Content: "Who won the 2025 Nobel Prize in Physics?"}},
+	Tier:     octen.String("low"),
+})
+if err != nil {
+	log.Fatal(err)
+}
+result, err := client.SearchAgent.Get(ctx, task.TaskID)
+for err == nil && (result.Status == "queued" || result.Status == "running") {
+	time.Sleep(3 * time.Second)
+	result, err = client.SearchAgent.Get(ctx, task.TaskID)
+}
+if err != nil {
+	log.Fatal(err)
+}
+if result.Status == "succeeded" && len(result.Choices) > 0 && result.Choices[0].Message != nil {
+	fmt.Println(result.Choices[0].Message.Content)
+	for _, a := range result.Choices[0].Message.Annotations {
+		if a.URLCitation != nil {
+			fmt.Println(a.URLCitation.URL)
+		}
+	}
+} else {
+	fmt.Println(result.Status, result.Error)
+}
+```
+
+- `Tier`: `auto` (the API default, billed by actual usage), `low`, `medium` or `high` (more search depth, cost and time in that order).
+- `ResponseFormat: &octen.SearchAgentResponseFormat{Type: octen.String("json_schema"), Schema: schema}` returns the answer as JSON text in `Message.Content`; `Schema` must have a top-level `"type": "object"`.
+- `PreviousTaskID: octen.String(task.TaskID)` asks a follow-up in the same conversation.
+- `Content` is a string or a `[]octen.SearchAgentTextContentBlock`.
+- `Create` is retried only on HTTP 429 or a dial or DNS error, since each call starts a new task. An unknown or expired task id returns an `*APIError` with `StatusCode` 404.
+
+| Method | Endpoint |
+|---|---|
+| `SearchAgent.Create(ctx, params)` | `POST /v1/agent` |
+| `SearchAgent.Get(ctx, taskID)` | `GET /v1/agent/{task_id}` |
+
 ### Local validation
 
 Before sending anything the SDK checks that `Query` is not blank (surrounding whitespace does not count) and rejects `NaN` and `±Inf` anywhere in the params, because `encoding/json` cannot encode them; both are reported as a `*ValidationError` with the offending field. Image and Video Search instead need exactly one input in `Inputs` (`Field` is `inputs`) whose `Type` is `text` or `image` for Image Search and `text` for Video Search (`inputs[0].type`); a text input needs non-blank `Data` (`inputs[0].data`) and no `URL` (`inputs[0].url`), and an image input needs exactly one of a non-blank `URL` or base64 `Data` (`inputs[0]`); Design Search needs a non-blank `Query` or a non-blank `Images.GroupID` (`Field` is `query`). Extract needs 1 to 20 entries in `URLs` (`Field` is `urls`), each not blank and at most 2048 characters, counted as Unicode code points (`urls[1]` names the offending entry). Embedding needs 1 to 1000 entries in `Input` (`Field` is `input`), none blank (`input[2]`), because the server accepts and bills a blank text. VL Embedding needs a non-blank `Model` (`model`; its value is checked by the server) and 1 to 20 items in `Input.Contents` (`input.contents`), each with exactly one of `Text`, `Image` or `Video` set to a non-blank string (`input.contents[0]`), as the API reference says. Apart from the input `Type` and these limits, it does not check value ranges, lengths or enum values (for example `Count` or `TimeRange`); out-of-range values come back from the server as a 400 and match `ErrBadRequest`. For Extract, an out-of-range `IncludeLinks.MaxLinks` or `Query` (over 500 characters), or an unknown `Mode`, `Format` or `Scope`, comes back as a 400; the server adjusts an out-of-range `Timeout` or `MaxAgeSeconds` to the nearest bound instead.
@@ -535,6 +578,7 @@ Compared with `octen-py` 0.13.1:
 | VL Embedding call | `client.vl_embedding.create(model=..., contents=[...], ...)`, with `contents` at the top level | `client.VLEmbedding.Create(ctx, octen.VLEmbeddingParams{Model: ..., Input: octen.VLEmbeddingInput{Contents: ...}})` as in the API reference |
 | VL Embedding local checks | One of text, image or video per item, 1 to 20 items, at most 5 images and 1 video, the `model` value, `dimension` against the model's maximum, `fps` 0 to 1 | A non-blank `Model` and the items (1 to 20, each with exactly one non-blank text, image or video); the model name, counts and ranges are checked by the server |
 | VL result `type` | `vl` or `fusion`; any other value fails validation | Returned as given |
+| Search Agent call | `client.search_agent.create(messages, tier=..., response_format=..., previous_task_id=...)` with keyword arguments | `client.SearchAgent.Create(ctx, octen.SearchAgentCreateParams{...})` with the request body as in the API reference |
 
 Because the Python SDK by default retries more situations (client timeouts and every network error), it carries the double-billing risks described above and more unless `retry_after_send=False` is set.
 

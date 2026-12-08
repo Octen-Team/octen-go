@@ -39,6 +39,8 @@ type Client struct {
 	VLEmbedding *VLEmbeddingService
 	// Monitors serves the Monitor API: monitors that watch a search topic or web pages on a schedule.
 	Monitors *MonitorsService
+	// SearchAgent serves the Search Agent API: research tasks that answer a question with cited sources.
+	SearchAgent *SearchAgentService
 }
 
 // NewClient builds a client from the options. Invalid configuration, or a missing API key,
@@ -78,6 +80,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		Embedding:    &EmbeddingService{c: c},
 		VLEmbedding:  &VLEmbeddingService{c: c},
 		Monitors:     &MonitorsService{c: c},
+		SearchAgent:  &SearchAgentService{c: c},
 	}, nil
 }
 

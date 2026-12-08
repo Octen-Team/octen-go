@@ -1,0 +1,8 @@
+{
+  "http_status": 400,
+  "body": {
+    "code": 400,
+    "msg": "Invalid params. Param tier must be one of auto, low, medium, high.",
+    "request_id": "202612081130178788D5CXE3DJJ"
+  }
+}

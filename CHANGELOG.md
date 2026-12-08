@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.8.0
+
+### Added
+
+- `Client.SearchAgent`, the Search Agent API: `Create` (`POST /v1/agent`) submits a task with `Messages`, `Tier`, `ResponseFormat` and `PreviousTaskID`, and `Get` (`GET /v1/agent/{task_id}`) reads it. `Create` is retried only on HTTP 429 or a dial or DNS error, since each call starts a new task. Local checks: at least one message, a known `Role`, `Content` as a string or `SearchAgentTextContentBlock` items, a known `Tier`, and an object `Schema` for `json_schema`. New types: `SearchAgentCreateParams`, `SearchAgentMessage`, `SearchAgentTextContentBlock`, `SearchAgentResponseFormat`, `SearchAgentResponse` and `SearchAgentTask`.
+
 ## 0.7.0
 
 Request and response types now match the public API reference of 2026-12-07 (`testdata/openapi.json`).
