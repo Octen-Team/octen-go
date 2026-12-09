@@ -336,7 +336,7 @@ func TestSearchAgentSchemaTypeIsCheckedAsJSON(t *testing.T) {
 	for name, v := range map[string]any{
 		"named string type":  schemaWord("object"),
 		"json.RawMessage":    json.RawMessage(`"object"`),
-		"escaped RawMessage": json.RawMessage(`"object"`),
+		"escaped RawMessage": json.RawMessage(`"\u006fbject"`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, seen := newAgentStub(t, "submit")

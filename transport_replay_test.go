@@ -43,8 +43,12 @@ func selfSignedCert(t *testing.T) tls.Certificate {
 }
 
 // resetHTTP2Server speaks just enough HTTP/2 (over TLS, or h2c when plaintext) to read whole requests.
-// It resets the first one's stream with PROTOCOL_ERROR and answers any later one, counting them all.
+// It resets the first one's stream with PROTOCOL_ERROR (or code) and answers later ones, counting them all.
 func resetHTTP2Server(t *testing.T, plaintext bool) (url string, requests *atomic.Int32) {
+	return resetHTTP2ServerWith(t, plaintext, 0x1)
+}
+
+func resetHTTP2ServerWith(t *testing.T, plaintext bool, code byte) (url string, requests *atomic.Int32) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	scheme := "http://"
@@ -93,7 +97,7 @@ func resetHTTP2Server(t *testing.T, plaintext bool) (url string, requests *atomi
 				_, _ = c.Write(frame(0x4, 0x1, 0, nil))
 			case (typ == 0x0 || typ == 0x1) && flags&0x1 != 0: // DATA or HEADERS with END_STREAM
 				if requests.Add(1) == 1 {
-					_, _ = c.Write(frame(0x3, 0, stream, []byte{0, 0, 0, 0x1})) // RST_STREAM PROTOCOL_ERROR
+					_, _ = c.Write(frame(0x3, 0, stream, []byte{0, 0, 0, code})) // RST_STREAM with the given error code
 					continue
 				}
 				// HPACK: indexed ":status: 200", then content-type (static index 31) without indexing.
@@ -164,6 +168,25 @@ func TestNonIdempotentRequestNotResentAfterHTTP2Reset(t *testing.T) {
 				t.Fatalf("err = %v, want a *ConnectionError", err)
 			}
 		})
+	}
+}
+
+// The guard can't see why a stream was reset, so on guarded versions a stream the server refused
+// after the headers were sent fails too, though resending it would have been safe.
+func TestRefusedStreamAfterHeadersIsNotResent(t *testing.T) {
+	url, requests := resetHTTP2ServerWith(t, false, 0x7) // REFUSED_STREAM
+	c := newTestClient(t, url, WithHTTPClient(http2TestClient()))
+	_, err := c.SearchAgent.Create(context.Background(), SearchAgentCreateParams{Messages: agentQuestion()})
+	n := requests.Load()
+	if !replayGuardNeeded {
+		if n != 2 || err != nil {
+			t.Fatalf("net/http resends a refused stream: got %d requests, err = %v", n, err)
+		}
+		return
+	}
+	var ce *ConnectionError
+	if n != 1 || !errors.As(err, &ce) {
+		t.Fatalf("got %d requests, err = %v; want 1 and a *ConnectionError", n, err)
 	}
 }
 
