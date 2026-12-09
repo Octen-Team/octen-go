@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 )
 
-var errNoResend = errors.New("octen: not resending a request already sent over HTTP/2; it may have taken effect")
+var errNoResend = errors.New("octen: not resending a request whose headers were sent; it may have taken effect")
 
 // guardReplay stops net/http from resending req once its headers went out over HTTP/2: Go 1.22–1.26
 // resend after a peer PROTOCOL_ERROR (golang/go#47635). Only the https request's own TLS can tell
