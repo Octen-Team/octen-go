@@ -3,13 +3,17 @@ package octen
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -90,7 +94,7 @@ func (t *transport) send(ctx context.Context, method, path string, query url.Val
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("octen: %w", err)
 		}
-		res := t.attempt(ctx, method, target, header, body, timeout)
+		res := t.attempt(ctx, method, target, header, body, nonIdempotent, timeout)
 
 		var lastErr error
 		retryable := res.retryable
@@ -129,11 +133,11 @@ func (t *transport) send(ctx context.Context, method, path string, query url.Val
 }
 
 // attempt runs one request; the SDK timeout stays armed until the body has been read.
-func (t *transport) attempt(ctx context.Context, method, url string, header http.Header, body []byte, timeout time.Duration) attemptResult {
+func (t *transport) attempt(ctx context.Context, method, url string, header http.Header, body []byte, nonIdempotent bool, timeout time.Duration) attemptResult {
 	attemptCtx, cancel := context.WithTimeoutCause(ctx, timeout, errSDKTimeout)
 	defer cancel()
 
-	// bytes.NewReader sets GetBody, so net/http may replay only when nothing was written.
+	// bytes.NewReader sets GetBody; guardReplay limits net/http's resends of a nonIdempotent request.
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -143,6 +147,9 @@ func (t *transport) attempt(ctx context.Context, method, url string, header http
 		return attemptResult{err: &ConnectionError{Err: err}}
 	}
 	req.Header = header.Clone()
+	if nonIdempotent {
+		req = guardReplay(req, body)
+	}
 
 	resp, err := t.client.Do(req)
 	if err != nil {
@@ -223,3 +230,39 @@ func redirectError(e *APIError, h http.Header) *APIError {
 	e.Message = msg + "; redirects are not followed, check baseURL"
 	return e
 }
+
+var errNoResend = errors.New("octen: not resending a request already sent over HTTP/2; it may have taken effect")
+
+// guardReplay stops net/http from resending req over HTTP/2 once its body was read: Go 1.22–1.26
+// resend after a peer PROTOCOL_ERROR (golang/go#47635). A request without a body gets an empty one,
+// since net/http resends those without asking GetBody. HTTP/1.1 resends only unsent requests.
+func guardReplay(req *http.Request, body []byte) *http.Request {
+	var h2, read atomic.Bool
+	newBody := func() io.ReadCloser { return &readFlagBody{r: bytes.NewReader(body), read: &read} }
+	req.Body = newBody()
+	req.GetBody = func() (io.ReadCloser, error) {
+		if h2.Load() && read.Load() {
+			return nil, errNoResend
+		}
+		return newBody(), nil
+	}
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		if c, ok := info.Conn.(interface{ ConnectionState() tls.ConnectionState }); ok {
+			h2.Store(c.ConnectionState().NegotiatedProtocol == "h2")
+		}
+	}}
+	return req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+}
+
+// readFlagBody records that net/http started reading the request body.
+type readFlagBody struct {
+	r    io.Reader
+	read *atomic.Bool
+}
+
+func (b *readFlagBody) Read(p []byte) (int, error) {
+	b.read.Store(true)
+	return b.r.Read(p)
+}
+
+func (b *readFlagBody) Close() error { return nil }

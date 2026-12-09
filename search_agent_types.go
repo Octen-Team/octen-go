@@ -1,6 +1,7 @@
 package octen
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,7 +71,7 @@ func (p SearchAgentCreateParams) validate() error {
 		return &ValidationError{Field: "tier", Message: "tier must be one of: " + strings.Join(searchAgentTiers, ", ") + "."}
 	}
 	if f := p.ResponseFormat; f != nil && f.Type != nil && *f.Type == "json_schema" {
-		if t, _ := f.Schema["type"].(string); t != "object" {
+		if !encodesAsString(f.Schema["type"], "object") {
 			return &ValidationError{Field: "response_format.schema", Message: `json_schema needs a schema whose top-level type is "object".`}
 		}
 	}
@@ -153,4 +154,12 @@ type SearchAgentMeta struct {
 	Latency    int64   `json:"latency,omitempty"`
 	BilledTier string  `json:"billed_tier,omitempty"`
 	Cost       float64 `json:"cost,omitempty"`
+}
+
+// encodesAsString reports whether v is sent as the JSON string want, whatever its Go type:
+// the API reads the JSON, so a named string type or a json.RawMessage counts too.
+func encodesAsString(v any, want string) bool {
+	b, err := json.Marshal(v)
+	var got string
+	return err == nil && json.Unmarshal(b, &got) == nil && got == want
 }

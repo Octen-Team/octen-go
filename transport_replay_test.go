@@ -1,0 +1,256 @@
+package octen
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func selfSignedCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "127.0.0.1"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// resetHTTP2Server speaks just enough HTTP/2 to read whole requests. It resets the first one's
+// stream with PROTOCOL_ERROR and answers any later one with a queued task, counting them all.
+func resetHTTP2Server(t *testing.T) (url string, requests *atomic.Int32) {
+	t.Helper()
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{selfSignedCert(t)}, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	requests = new(atomic.Int32)
+	frame := func(typ, flags byte, stream uint32, payload []byte) []byte {
+		h := []byte{byte(len(payload) >> 16), byte(len(payload) >> 8), byte(len(payload)), typ, flags, 0, 0, 0, 0}
+		binary.BigEndian.PutUint32(h[5:], stream)
+		return append(h, payload...)
+	}
+	serve := func(c net.Conn) {
+		defer c.Close()
+		if _, err := io.ReadFull(c, make([]byte, len("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))); err != nil {
+			return
+		}
+		_, _ = c.Write(frame(0x4, 0, 0, nil)) // SETTINGS
+		head := make([]byte, 9)
+		for {
+			if _, err := io.ReadFull(c, head); err != nil {
+				return
+			}
+			payload := make([]byte, int(head[0])<<16|int(head[1])<<8|int(head[2]))
+			if _, err := io.ReadFull(c, payload); err != nil {
+				return
+			}
+			typ, flags, stream := head[3], head[4], binary.BigEndian.Uint32(head[5:])&0x7fffffff
+			switch {
+			case typ == 0x4 && flags&0x1 == 0: // SETTINGS, not an ACK
+				_, _ = c.Write(frame(0x4, 0x1, 0, nil))
+			case (typ == 0x0 || typ == 0x1) && flags&0x1 != 0: // DATA or HEADERS with END_STREAM
+				if requests.Add(1) == 1 {
+					_, _ = c.Write(frame(0x3, 0, stream, []byte{0, 0, 0, 0x1})) // RST_STREAM PROTOCOL_ERROR
+					continue
+				}
+				// HPACK: indexed ":status: 200", then content-type (static index 31) without indexing.
+				block := append([]byte{0x88, 0x0f, 0x10, 0x10}, "application/json"...)
+				_, _ = c.Write(frame(0x1, 0x4, stream, block)) // HEADERS, END_HEADERS
+				_, _ = c.Write(frame(0x0, 0x1, stream, []byte(`{"task_id":"agent-2","object":"search_agent.task","status":"queued"}`)))
+			}
+		}
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c)
+		}
+	}()
+	return "https://" + ln.Addr().String(), requests
+}
+
+func http2TestClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}}
+}
+
+// Go 1.22 to 1.26 resend a request whose stream the server reset with PROTOCOL_ERROR, even after
+// the whole request was sent (golang/go#47635); go1.27 does not, so only the older CI job fails without the guard.
+func TestNonIdempotentRequestNotResentAfterHTTP2Reset(t *testing.T) {
+	ctx := context.Background()
+	calls := map[string]func(c *Client) error{
+		"SearchAgent.Create": func(c *Client) error {
+			_, err := c.SearchAgent.Create(ctx, SearchAgentCreateParams{Messages: agentQuestion()})
+			return err
+		},
+		"Monitors.Create": func(c *Client) error {
+			_, err := c.Monitors.Create(ctx, MonitorCreateParams{Type: "topic", Topic: &MonitorTopicOptions{Query: "q"}})
+			return err
+		},
+		"Monitors.Update": func(c *Client) error {
+			_, err := c.Monitors.Update(ctx, "mon_1", MonitorUpdateParams{Status: String("paused")})
+			return err
+		},
+		"Monitors.Delete": func(c *Client) error {
+			_, err := c.Monitors.Delete(ctx, "mon_1")
+			return err
+		},
+		"Monitors.Trigger": func(c *Client) error {
+			_, err := c.Monitors.Trigger(ctx, "mon_1")
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			url, requests := resetHTTP2Server(t)
+			err := call(newTestClient(t, url, WithHTTPClient(http2TestClient()))) // default retries: the SDK must not resend either
+			if n := requests.Load(); n != 1 {
+				t.Fatalf("the server received %d requests, want 1 (err = %v)", n, err)
+			}
+			var ce *ConnectionError
+			if !errors.As(err, &ce) {
+				t.Fatalf("err = %v, want a *ConnectionError", err)
+			}
+		})
+	}
+}
+
+// The guard must not change what reaches the server: the whole body, or none for Delete and Trigger.
+func TestNonIdempotentRequestReachesServerIntact(t *testing.T) {
+	ctx := context.Background()
+	calls := []struct {
+		name, method, body string
+		call               func(c *Client) error
+	}{
+		{"SearchAgent.Create", http.MethodPost, `"Who won the 2025 Nobel Prize in Physics?"`, func(c *Client) error {
+			_, err := c.SearchAgent.Create(ctx, SearchAgentCreateParams{Messages: agentQuestion()})
+			return err
+		}},
+		{"Monitors.Delete", http.MethodDelete, "", func(c *Client) error {
+			_, err := c.Monitors.Delete(ctx, "mon_1")
+			return err
+		}},
+		{"Monitors.Trigger", http.MethodPost, "", func(c *Client) error {
+			_, err := c.Monitors.Trigger(ctx, "mon_1")
+			return err
+		}},
+	}
+	for _, h2 := range []bool{false, true} {
+		for _, tc := range calls {
+			t.Run(fmt.Sprintf("%s/http2=%v", tc.name, h2), func(t *testing.T) {
+				var proto int
+				var method string
+				var got []byte
+				srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					proto, method = r.ProtoMajor, r.Method
+					got, _ = io.ReadAll(r.Body)
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"task_id":"agent-1","object":"search_agent.task","status":"queued"}}`))
+				}))
+				srv.EnableHTTP2 = h2
+				srv.StartTLS()
+				t.Cleanup(srv.Close)
+				if err := tc.call(newTestClient(t, srv.URL, WithHTTPClient(srv.Client()), WithMaxRetries(0))); err != nil {
+					t.Fatalf("call: %v", err)
+				}
+				wantProto := 1
+				if h2 {
+					wantProto = 2
+				}
+				if proto != wantProto || method != tc.method {
+					t.Fatalf("HTTP/%d %s, want HTTP/%d %s", proto, method, wantProto, tc.method)
+				}
+				if tc.body == "" && len(got) != 0 || tc.body != "" && !bytes.Contains(got, []byte(tc.body)) {
+					t.Fatalf("body %q, want %q", got, tc.body)
+				}
+			})
+		}
+	}
+}
+
+type fakeTLSConn struct {
+	net.Conn
+	proto string
+}
+
+func (f fakeTLSConn) ConnectionState() tls.ConnectionState {
+	return tls.ConnectionState{NegotiatedProtocol: f.proto}
+}
+
+// The guard refuses a resend only on HTTP/2 after the body was read: HTTP/1.1 resends a POST
+// only when no byte reached the connection, and an unread body was never sent.
+func TestReplayGuard(t *testing.T) {
+	cases := []struct {
+		name      string
+		proto     string
+		readFirst bool
+		allowed   bool
+	}{
+		{"HTTP/2 after the body was read", "h2", true, false},
+		{"HTTP/2 before the body was read", "h2", false, true},
+		{"HTTP/1.1 after the body was read", "http/1.1", true, true},
+		{"no TLS after the body was read", "", true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"a":1}`)
+			req, err := http.NewRequest(http.MethodPost, "https://example.invalid/", bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req = guardReplay(req, body)
+			trace := httptrace.ContextClientTrace(req.Context())
+			if trace == nil || trace.GotConn == nil {
+				t.Fatal("no GotConn hook on the request")
+			}
+			var conn net.Conn = fakeTLSConn{proto: tc.proto}
+			if tc.proto == "" {
+				conn = nil
+			}
+			trace.GotConn(httptrace.GotConnInfo{Conn: conn})
+			if tc.readFirst {
+				if b, _ := io.ReadAll(req.Body); !bytes.Equal(b, body) {
+					t.Fatalf("body = %s", b)
+				}
+			}
+			rc, err := req.GetBody()
+			if (err == nil) != tc.allowed {
+				t.Fatalf("GetBody err = %v, want allowed=%v", err, tc.allowed)
+			}
+			if err == nil {
+				if b, _ := io.ReadAll(rc); !bytes.Equal(b, body) {
+					t.Fatalf("replayed body = %s", b)
+				}
+			}
+		})
+	}
+}

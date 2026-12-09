@@ -60,6 +60,33 @@ func jsonName(f reflect.StructField) string {
 }
 
 func checkFinite(rv reflect.Value, path string) error {
+	return checkFiniteOnPath(rv, path, map[visit]struct{}{})
+}
+
+// visit identifies a map, slice or pointer on the current path; a slice also needs its length.
+type visit struct {
+	ptr uintptr
+	typ reflect.Type
+	n   int
+}
+
+// checkFiniteOnPath also refuses a value that contains itself, which would otherwise recurse until
+// the stack overflows. A value reached twice by different paths is not a cycle.
+func checkFiniteOnPath(rv reflect.Value, path string, onPath map[visit]struct{}) error {
+	switch rv.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Slice:
+		if !rv.IsNil() {
+			v := visit{ptr: rv.Pointer(), typ: rv.Type()}
+			if rv.Kind() == reflect.Slice {
+				v.n = rv.Len()
+			}
+			if _, ok := onPath[v]; ok {
+				return &ValidationError{Field: path, Message: path + " contains itself; a request can't contain a cycle."}
+			}
+			onPath[v] = struct{}{}
+			defer delete(onPath, v)
+		}
+	}
 	switch rv.Kind() {
 	case reflect.Float32, reflect.Float64:
 		if f := rv.Float(); math.IsNaN(f) || math.IsInf(f, 0) {
@@ -67,18 +94,18 @@ func checkFinite(rv reflect.Value, path string) error {
 		}
 	case reflect.Ptr, reflect.Interface:
 		if !rv.IsNil() {
-			return checkFinite(rv.Elem(), path)
+			return checkFiniteOnPath(rv.Elem(), path, onPath)
 		}
 	case reflect.Slice, reflect.Array:
 		for i := 0; i < rv.Len(); i++ {
-			if err := checkFinite(rv.Index(i), path+"["+strconv.Itoa(i)+"]"); err != nil {
+			if err := checkFiniteOnPath(rv.Index(i), path+"["+strconv.Itoa(i)+"]", onPath); err != nil {
 				return err
 			}
 		}
 	case reflect.Map:
 		iter := rv.MapRange()
 		for iter.Next() {
-			if err := checkFinite(iter.Value(), join(path, iter.Key().String())); err != nil {
+			if err := checkFiniteOnPath(iter.Value(), join(path, iter.Key().String()), onPath); err != nil {
 				return err
 			}
 		}
@@ -89,7 +116,7 @@ func checkFinite(rv reflect.Value, path string) error {
 			if !f.IsExported() || f.Tag.Get("json") == "-" {
 				continue
 			}
-			if err := checkFinite(rv.Field(i), join(path, jsonName(f))); err != nil {
+			if err := checkFiniteOnPath(rv.Field(i), join(path, jsonName(f)), onPath); err != nil {
 				return err
 			}
 		}

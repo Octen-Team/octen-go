@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.8.1
+
+### Fixed
+
+- Over HTTP/2 on Go 1.22 to 1.26, `net/http` no longer resends a Monitor write (`Create`, `Update`, `Delete`, `Trigger`) or `SearchAgent.Create` after the server or a proxy resets its stream with `PROTOCOL_ERROR`; the call now fails with a `*ConnectionError` instead of possibly creating a second monitor or task. To block the resend of the two calls without a body, `Monitors.Delete` and `Monitors.Trigger` now end their HTTP/2 request with an empty DATA frame and no `content-length`, and `Monitors.Trigger` over HTTP/1.1 sends an empty chunked body instead of `Content-Length: 0`.
+- A value that contains itself (such as a map placed inside itself in `SearchAgentResponseFormat.Schema`) now returns a `*ValidationError` instead of crashing the process with a stack overflow.
+- `SearchAgentResponseFormat.Schema["type"]` is checked by its JSON value, so a named string type or a `json.RawMessage` that encodes to `"object"` is accepted.
+
 ## 0.8.0
 
 ### Added
