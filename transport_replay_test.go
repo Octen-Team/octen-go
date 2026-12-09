@@ -130,6 +130,12 @@ func http2TestClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}}
 }
 
+// guardedFailure reports whether err came from the replay guard, or, where the guard is compiled
+// out because net/http no longer resends, from net/http itself.
+func guardedFailure(err error) bool {
+	return !replayGuardNeeded || errors.Is(err, errNoResend)
+}
+
 // Go 1.22 to 1.26 resend a request whose stream the server reset with PROTOCOL_ERROR, even after
 // the whole request was sent (golang/go#47635); go1.27 does not, so only the older CI job fails without the guard.
 func TestNonIdempotentRequestNotResentAfterHTTP2Reset(t *testing.T) {
@@ -164,8 +170,8 @@ func TestNonIdempotentRequestNotResentAfterHTTP2Reset(t *testing.T) {
 				t.Fatalf("the server received %d requests, want 1 (err = %v)", n, err)
 			}
 			var ce *ConnectionError
-			if !errors.As(err, &ce) {
-				t.Fatalf("err = %v, want a *ConnectionError", err)
+			if !errors.As(err, &ce) || !guardedFailure(err) {
+				t.Fatalf("err = %v, want a *ConnectionError from the replay guard", err)
 			}
 		})
 	}
@@ -185,8 +191,8 @@ func TestRefusedStreamAfterHeadersIsNotResent(t *testing.T) {
 		return
 	}
 	var ce *ConnectionError
-	if n != 1 || !errors.As(err, &ce) {
-		t.Fatalf("got %d requests, err = %v; want 1 and a *ConnectionError", n, err)
+	if n != 1 || !errors.As(err, &ce) || !guardedFailure(err) {
+		t.Fatalf("got %d requests, err = %v; want 1 and a *ConnectionError from the replay guard", n, err)
 	}
 }
 

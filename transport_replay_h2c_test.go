@@ -22,7 +22,7 @@ func TestNonIdempotentRequestNotResentAfterH2CReset(t *testing.T) {
 		t.Fatalf("the server received %d requests, want 1 (err = %v)", n, err)
 	}
 	var ce *ConnectionError
-	if !errors.As(err, &ce) {
-		t.Fatalf("err = %v, want a *ConnectionError", err)
+	if !errors.As(err, &ce) || !guardedFailure(err) {
+		t.Fatalf("err = %v, want a *ConnectionError from the replay guard", err)
 	}
 }
