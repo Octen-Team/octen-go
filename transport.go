@@ -144,7 +144,7 @@ func (t *transport) attempt(ctx context.Context, method, url string, header http
 	}
 	req.Header = header.Clone()
 	if nonIdempotent && replayGuardNeeded {
-		req = guardReplay(req, body, plaintextHTTP2(t.client))
+		req = guardReplay(req, body)
 	}
 
 	resp, err := t.client.Do(req)
