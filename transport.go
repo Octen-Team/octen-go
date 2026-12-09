@@ -90,7 +90,7 @@ func (t *transport) send(ctx context.Context, method, path string, query url.Val
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("octen: %w", err)
 		}
-		res := t.attempt(ctx, method, target, header, body, timeout)
+		res := t.attempt(ctx, method, target, header, body, nonIdempotent, timeout)
 
 		var lastErr error
 		retryable := res.retryable
@@ -129,11 +129,11 @@ func (t *transport) send(ctx context.Context, method, path string, query url.Val
 }
 
 // attempt runs one request; the SDK timeout stays armed until the body has been read.
-func (t *transport) attempt(ctx context.Context, method, url string, header http.Header, body []byte, timeout time.Duration) attemptResult {
+func (t *transport) attempt(ctx context.Context, method, url string, header http.Header, body []byte, nonIdempotent bool, timeout time.Duration) attemptResult {
 	attemptCtx, cancel := context.WithTimeoutCause(ctx, timeout, errSDKTimeout)
 	defer cancel()
 
-	// bytes.NewReader sets GetBody, so net/http may replay only when nothing was written.
+	// bytes.NewReader sets GetBody; guardReplay limits net/http's resends of a nonIdempotent request.
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -143,6 +143,9 @@ func (t *transport) attempt(ctx context.Context, method, url string, header http
 		return attemptResult{err: &ConnectionError{Err: err}}
 	}
 	req.Header = header.Clone()
+	if nonIdempotent && replayGuardNeeded {
+		req = guardReplay(req, body)
+	}
 
 	resp, err := t.client.Do(req)
 	if err != nil {

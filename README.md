@@ -19,7 +19,7 @@ It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News
 ## Install
 
 ```bash
-go get github.com/Octen-Team/octen-go@v0.8.0
+go get github.com/Octen-Team/octen-go@v0.8.1
 ```
 
 Create an API key in your Octen account and either pass it with `octen.WithAPIKey` or set the `OCTEN_API_KEY` environment variable. Surrounding whitespace is trimmed from the key.
@@ -543,7 +543,7 @@ Check for `*TimeoutError` with `errors.As` before anything else. `errors.Is(err,
 
 1. An edge gateway or load balancer returns 408, 502, 503 or 504 after the backend already succeeded; the retry then runs and is billed again.
 2. The server records the billing event but fails while writing the response (for example the connection is recycled mid-response). You see a network error, the SDK does not retry it, but the call was billed.
-3. Over HTTP/2, Go's `net/http` itself resends a request whose stream the server or a proxy resets with `PROTOCOL_ERROR` before answering, whatever the method and the SDK's retry settings. If the server had already applied a Monitor write, that resend can create a second monitor or rotate a secret again; check with `Get` or `List` when a write behaves unexpectedly.
+3. Over HTTP/2 on Go 1.22 to 1.26, `net/http` itself resends a request whose stream the server or a proxy resets with `PROTOCOL_ERROR` before answering, whatever the SDK's retry settings; Go 1.27 and newer don't, and the SDK relies on that there, so an older `golang.org/x/net/http2` transport passed with `WithHTTPClient` can still resend. On Go 1.22 to 1.26 the SDK blocks this resend for Monitor writes and `SearchAgent.Create` once their headers were sent; they then fail with a `*ConnectionError` (the request may still have taken effect; for a Monitor write, check with `Get` or `List`). The other endpoints can still be resent and billed again.
 
 Extract follows the same policy and is billed per successful URL. With the default of 3 retries a call is sent up to 4 times. Every retry that can bill follows a response the server already sent (408, 429, 500, 502, 503 or 504); dial and DNS failures are retried too, but those requests never reached the server and are not billed. So in the first case above, the URLs that succeeded can be billed once per attempt: up to 4 times, which for a batch of 20 URLs at the `advanced` rate is up to 80 advanced URL charges. `octen.WithMaxRetries(0)` sends each call once.
 

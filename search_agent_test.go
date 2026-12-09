@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -325,5 +326,71 @@ func TestSearchAgentUnknownTaskIs404(t *testing.T) {
 	var ae *APIError
 	if !errors.As(err, &ae) || ae.StatusCode != 404 || ae.Message != "Task not found or expired." {
 		t.Fatalf("err = %#v", err)
+	}
+}
+
+type schemaWord string
+
+// The API reads the JSON that is sent, so any Go value that encodes to "object" passes.
+func TestSearchAgentSchemaTypeIsCheckedAsJSON(t *testing.T) {
+	for name, v := range map[string]any{
+		"named string type":  schemaWord("object"),
+		"json.RawMessage":    json.RawMessage(`"object"`),
+		"escaped RawMessage": json.RawMessage(`"\u006fbject"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, seen := newAgentStub(t, "submit")
+			_, err := c.SearchAgent.Create(agentCtx, SearchAgentCreateParams{Messages: agentQuestion(),
+				ResponseFormat: &SearchAgentResponseFormat{Type: String("json_schema"), Schema: map[string]any{"type": v}}})
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if s := seen(); len(s) != 1 || !strings.Contains(s[0].body, `"schema":{"type":`) {
+				t.Fatalf("sent %+v", s)
+			}
+		})
+	}
+	c, seen := newAgentStub(t, "submit")
+	_, err := c.SearchAgent.Create(agentCtx, SearchAgentCreateParams{Messages: agentQuestion(),
+		ResponseFormat: &SearchAgentResponseFormat{Type: String("json_schema"), Schema: map[string]any{"type": schemaWord("array")}}})
+	var ve *ValidationError
+	if !errors.As(err, &ve) || ve.Field != "response_format.schema" || len(seen()) != 0 {
+		t.Fatalf("err = %v, want ValidationError on response_format.schema and nothing sent", err)
+	}
+}
+
+// A cycle must come back as a ValidationError; before, the finite-number walk recursed until the
+// stack overflowed. The small stack limit keeps a regression to a fast crash instead of gigabytes.
+func TestCyclicValueIsAValidationError(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(1 << 20))
+	selfMap := map[string]any{"type": "object"}
+	selfMap["properties"] = selfMap
+	selfSlice := []any{nil}
+	selfSlice[0] = selfSlice
+	for name, schema := range map[string]map[string]any{
+		"map":   selfMap,
+		"slice": {"type": "object", "enum": selfSlice},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, seen := newAgentStub(t, "submit")
+			_, err := c.SearchAgent.Create(agentCtx, SearchAgentCreateParams{Messages: agentQuestion(),
+				ResponseFormat: &SearchAgentResponseFormat{Type: String("json_schema"), Schema: schema}})
+			var ve *ValidationError
+			if !errors.As(err, &ve) || !strings.HasPrefix(ve.Field, "response_format.schema") || len(seen()) != 0 {
+				t.Fatalf("err = %v, want a ValidationError under response_format.schema and nothing sent", err)
+			}
+		})
+	}
+}
+
+// A value used twice is not a cycle: encoding/json sends it twice.
+func TestSharedValueIsNotACycle(t *testing.T) {
+	shared := map[string]any{"type": "string"}
+	c, seen := newAgentStub(t, "submit")
+	_, err := c.SearchAgent.Create(agentCtx, SearchAgentCreateParams{Messages: agentQuestion(),
+		ResponseFormat: &SearchAgentResponseFormat{Type: String("json_schema"), Schema: map[string]any{
+			"type": "object", "properties": map[string]any{"a": shared, "b": shared}}}})
+	if err != nil || len(seen()) != 1 {
+		t.Fatalf("err = %v, sent %d", err, len(seen()))
 	}
 }
