@@ -56,10 +56,12 @@ func resetHTTP2Server(t *testing.T, plaintext bool) (url string, requests *atomi
 	}
 	var mu sync.Mutex
 	var conns []net.Conn
+	closed := false
 	t.Cleanup(func() {
 		ln.Close()
 		mu.Lock()
 		defer mu.Unlock()
+		closed = true
 		for _, c := range conns {
 			c.Close()
 		}
@@ -107,6 +109,13 @@ func resetHTTP2Server(t *testing.T, plaintext bool) (url string, requests *atomi
 			if err != nil {
 				return
 			}
+			mu.Lock()
+			if closed {
+				c.Close()
+			} else {
+				conns = append(conns, c)
+			}
+			mu.Unlock()
 			go serve(c)
 		}
 	}()
@@ -242,21 +251,22 @@ func (f fakeTLSConn) ConnectionState() tls.ConnectionState {
 func TestReplayGuard(t *testing.T) {
 	cases := []struct {
 		name         string
-		proto        string
+		url, proto   string
 		wroteHeaders bool
 		allowed      bool
 	}{
-		{"HTTP/2 after the headers were sent", "h2", true, false},
-		{"HTTP/2 before the headers were sent", "h2", false, true},
-		{"HTTP/1.1 after the headers were sent", "http/1.1", true, true},
-		{"TLS without ALPN after the headers were sent", "", true, true},
-		{"no TLS after the headers were sent", "none", true, false},
-		{"no TLS before the headers were sent", "none", false, true},
+		{"HTTP/2 after the headers were sent", "https://h/", "h2", true, false},
+		{"HTTP/2 before the headers were sent", "https://h/", "h2", false, true},
+		{"HTTP/1.1 after the headers were sent", "https://h/", "http/1.1", true, true},
+		{"TLS without ALPN after the headers were sent", "https://h/", "", true, true},
+		{"no TLS after the headers were sent", "http://h/", "none", true, false},
+		{"no TLS before the headers were sent", "http://h/", "none", false, true},
+		{"TLS tunnel for an http URL after the headers were sent", "http://h/", "", true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"a":1}`)
-			req, err := http.NewRequest(http.MethodPost, "https://example.invalid/", bytes.NewReader(body))
+			req, err := http.NewRequest(http.MethodPost, tc.url, bytes.NewReader(body))
 			if err != nil {
 				t.Fatal(err)
 			}
