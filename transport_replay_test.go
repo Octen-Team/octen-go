@@ -41,11 +41,15 @@ func selfSignedCert(t *testing.T) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// resetHTTP2Server speaks just enough HTTP/2 to read whole requests. It resets the first one's
-// stream with PROTOCOL_ERROR and answers any later one with a queued task, counting them all.
-func resetHTTP2Server(t *testing.T) (url string, requests *atomic.Int32) {
+// resetHTTP2Server speaks just enough HTTP/2 (over TLS, or h2c when plaintext) to read whole requests.
+// It resets the first one's stream with PROTOCOL_ERROR and answers any later one, counting them all.
+func resetHTTP2Server(t *testing.T, plaintext bool) (url string, requests *atomic.Int32) {
 	t.Helper()
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{selfSignedCert(t)}, NextProtos: []string{"h2"}})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	scheme := "http://"
+	if !plaintext {
+		ln, scheme = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{selfSignedCert(t)}, NextProtos: []string{"h2"}}), "https://"
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,7 @@ func resetHTTP2Server(t *testing.T) (url string, requests *atomic.Int32) {
 			go serve(c)
 		}
 	}()
-	return "https://" + ln.Addr().String(), requests
+	return scheme + ln.Addr().String(), requests
 }
 
 func http2TestClient() *http.Client {
@@ -131,7 +135,7 @@ func TestNonIdempotentRequestNotResentAfterHTTP2Reset(t *testing.T) {
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
-			url, requests := resetHTTP2Server(t)
+			url, requests := resetHTTP2Server(t, false)
 			err := call(newTestClient(t, url, WithHTTPClient(http2TestClient()))) // default retries: the SDK must not resend either
 			if n := requests.Load(); n != 1 {
 				t.Fatalf("the server received %d requests, want 1 (err = %v)", n, err)
@@ -168,10 +172,11 @@ func TestNonIdempotentRequestReachesServerIntact(t *testing.T) {
 		for _, tc := range calls {
 			t.Run(fmt.Sprintf("%s/http2=%v", tc.name, h2), func(t *testing.T) {
 				var proto int
-				var method string
+				var method, framing string
 				var got []byte
 				srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					proto, method = r.ProtoMajor, r.Method
+					framing = fmt.Sprint(r.Header.Values("Content-Length"), r.TransferEncoding)
 					got, _ = io.ReadAll(r.Body)
 					w.Header().Set("Content-Type", "application/json")
 					_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"task_id":"agent-1","object":"search_agent.task","status":"queued"}}`))
@@ -192,6 +197,16 @@ func TestNonIdempotentRequestReachesServerIntact(t *testing.T) {
 				if tc.body == "" && len(got) != 0 || tc.body != "" && !bytes.Contains(got, []byte(tc.body)) {
 					t.Fatalf("body %q, want %q", got, tc.body)
 				}
+				// Trigger's empty guarded body is sent chunked over HTTP/1.1 while the guard is needed.
+				if tc.name == "Monitors.Trigger" && !h2 {
+					want := "[0] []"
+					if replayGuardNeeded {
+						want = "[] [chunked]"
+					}
+					if framing != want {
+						t.Fatalf("Content-Length and Transfer-Encoding %s, want %s", framing, want)
+					}
+				}
 			})
 		}
 	}
@@ -206,19 +221,21 @@ func (f fakeTLSConn) ConnectionState() tls.ConnectionState {
 	return tls.ConnectionState{NegotiatedProtocol: f.proto}
 }
 
-// The guard refuses a resend only on HTTP/2 after the body was read: HTTP/1.1 resends a POST
-// only when no byte reached the connection, and an unread body was never sent.
+// The guard refuses a resend only on HTTP/2 after the headers went out: HTTP/1.1 resends a POST
+// only when no byte reached the connection, and HTTP/2 headers not yet sent reached no server.
 func TestReplayGuard(t *testing.T) {
 	cases := []struct {
-		name      string
-		proto     string
-		readFirst bool
-		allowed   bool
+		name         string
+		proto        string
+		plaintextH2  bool
+		wroteHeaders bool
+		allowed      bool
 	}{
-		{"HTTP/2 after the body was read", "h2", true, false},
-		{"HTTP/2 before the body was read", "h2", false, true},
-		{"HTTP/1.1 after the body was read", "http/1.1", true, true},
-		{"no TLS after the body was read", "", true, true},
+		{"HTTP/2 after the headers were sent", "h2", false, true, false},
+		{"HTTP/2 before the headers were sent", "h2", false, false, true},
+		{"HTTP/1.1 after the headers were sent", "http/1.1", false, true, true},
+		{"no TLS after the headers were sent", "", false, true, true},
+		{"h2c after the headers were sent", "", true, true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,20 +244,21 @@ func TestReplayGuard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req = guardReplay(req, body)
+			req = guardReplay(req, body, tc.plaintextH2)
 			trace := httptrace.ContextClientTrace(req.Context())
-			if trace == nil || trace.GotConn == nil {
-				t.Fatal("no GotConn hook on the request")
+			if trace == nil || trace.GotConn == nil || trace.WroteHeaders == nil {
+				t.Fatal("no GotConn or WroteHeaders hook on the request")
 			}
 			var conn net.Conn = fakeTLSConn{proto: tc.proto}
 			if tc.proto == "" {
 				conn = nil
 			}
 			trace.GotConn(httptrace.GotConnInfo{Conn: conn})
-			if tc.readFirst {
-				if b, _ := io.ReadAll(req.Body); !bytes.Equal(b, body) {
-					t.Fatalf("body = %s", b)
-				}
+			if tc.wroteHeaders {
+				trace.WroteHeaders()
+			}
+			if b, _ := io.ReadAll(req.Body); !bytes.Equal(b, body) {
+				t.Fatalf("body = %s", b)
 			}
 			rc, err := req.GetBody()
 			if (err == nil) != tc.allowed {
