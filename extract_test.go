@@ -233,7 +233,10 @@ func TestExtractResponseDecodesHTML(t *testing.T) {
 	rs := resp.Data.Results
 	want := `<!DOCTYPE html><html lang="en"><head><title>Example Domain</title></head><body><p lang="en">` +
 		`This domain is for use in documentation examples without needing permission.</p></body></html>`
-	if len(rs) != 2 || rs[0].HTML == nil || rs[0].HTML.Content != want {
+	if len(rs) != 2 {
+		t.Fatalf("results = %d, want 2", len(rs))
+	}
+	if rs[0].HTML == nil || rs[0].HTML.Content != want {
 		t.Fatalf("html = %+v", rs[0].HTML)
 	}
 	if rs[1].HTML != nil || resp.Meta.Warning == nil || *resp.Meta.Warning != "No HTML available for https://octen.ai/" {
