@@ -17,7 +17,7 @@ import (
 	octen "github.com/Octen-Team/octen-go"
 )
 
-// Extract against production (billed per successful URL; about 10 URLs per full run), with
+// Extract against production (billed per successful URL; about 11 URLs per full run), with
 // OCTEN_LIVE=1 and OCTEN_API_KEY. Each option is checked against a control on the same URL, and
 // every control asserts the property the option must change, so a control that cannot fail fails itself.
 const (
@@ -194,6 +194,21 @@ func TestLiveExtract(t *testing.T) {
 		}
 	})
 
+	t.Run("include_html_raw_vs_omitted", func(t *testing.T) {
+		if h := extractSuccess(t, plain(t), extractA, "control").HTML; h != nil {
+			t.Fatalf("control without include_html has html (%d bytes)", len(h.Content))
+		}
+		got := extractSuccess(t, liveExtractCall(t, c, "html raw", octen.ExtractParams{URLs: []string{extractA}, IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String("raw")}}), extractA, "html raw")
+		if got.HTML == nil {
+			t.Fatal("include_html raw returned no html")
+		}
+		html := strings.ToLower(got.HTML.Content)
+		t.Logf("html %d bytes", len(got.HTML.Content))
+		if !strings.Contains(html, "<html") || !strings.Contains(html, "</html>") {
+			t.Fatalf("html does not look like a page: %.200q", got.HTML.Content)
+		}
+	})
+
 	t.Run("include_images_returns_images_and_cover", func(t *testing.T) {
 		control := extractSuccess(t, plain(t), extractB, "control")
 		if len(control.Images) != 0 || control.CoverImage != nil {
@@ -277,6 +292,7 @@ func TestLiveExtract(t *testing.T) {
 			{"unknown mode", "mode", broken(octen.ExtractParams{Mode: octen.String("fastest")})},
 			{"unknown format", "format", broken(octen.ExtractParams{Format: octen.String("html")})},
 			{"unknown include_links.scope", "include_links.scope", broken(octen.ExtractParams{IncludeLinks: &octen.ExtractLinksOptions{Scope: octen.String("prefer_none")}})},
+			{"unknown include_html.type", "include_html.type", broken(octen.ExtractParams{IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String("sanitized")}})},
 		} {
 			_, err := c.Extract.Extract(liveContext(t), tc.p)
 			t.Logf("%s: %v", tc.name, err)

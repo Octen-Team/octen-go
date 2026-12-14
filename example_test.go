@@ -214,6 +214,7 @@ func ExampleExtractService_Extract() {
 		URLs:         []string{"https://example.com/", "https://broken.invalid/"},
 		Format:       octen.String("markdown"),
 		IncludeLinks: &octen.ExtractLinksOptions{}, // {}: links with the server defaults
+		IncludeHTML:  &octen.ExtractHTMLOptions{Type: octen.String("raw")},
 	})
 	if err != nil {
 		panic(err)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.8.2
+
+### Added
+
+- Extract `IncludeHTML` (`include_html`): set it to `&octen.ExtractHTMLOptions{Type: octen.String("raw")}` (or `&octen.ExtractHTMLOptions{}`, sent as `{}`) to get each successful page's full HTML as fetched in `ExtractResult.HTML.Content`. Up to 10 MiB per URL is returned and a request returns at most 50 MiB; a page with no HTML has a nil `HTML` and the reason in `Meta.Warning`. New types: `ExtractHTMLOptions` and `ExtractHTML`.
+
 ## 0.8.1
 
 ### Fixed

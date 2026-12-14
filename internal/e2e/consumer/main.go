@@ -91,9 +91,11 @@ func main() {
 	extract, err := client.Extract.Extract(ctx, octen.ExtractParams{
 		URLs:         []string{"https://example.com/a", "https://broken.invalid/"},
 		IncludeLinks: &octen.ExtractLinksOptions{},
+		IncludeHTML:  &octen.ExtractHTMLOptions{Type: octen.String("raw")},
 	})
 	if err != nil || extract.RequestID != "rid-extract" || extract.Data == nil || len(extract.Data.Results) != 2 ||
 		extract.Data.Results[0].PageStructure != nil || len(extract.Data.Results[0].Links) != 1 ||
+		extract.Data.Results[0].HTML == nil || extract.Data.Results[0].HTML.Content != "<html></html>" ||
 		extract.Data.Results[1].ErrorMessage != "failed" || extract.Meta == nil || extract.Meta.Usage == nil ||
 		extract.Meta.Usage.SuccessfulByMode == nil || extract.Meta.Usage.SuccessfulByMode.StandardURLs != 1 {
 		fail("Extract: %+v %v", extract, err)
