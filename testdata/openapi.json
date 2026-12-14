@@ -1562,6 +1562,297 @@
         }
       }
     },
+    "/sense": {
+      "post": {
+        "summary": "Sense API",
+        "description": "Takes a photo, a question, or both, and returns a short answer sized for the device screen, based on a real-time web search. For questions about places nearby, pass the request location in `latitude` and `longitude`. Contact us to request beta access.",
+        "operationId": "sense-api",
+        "x-mint": {
+          "href": "/api-reference/sense-api",
+          "metadata": {
+            "title": "Sense API Reference",
+            "sidebarTitle": "Sense API"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SenseRequest"
+              },
+              "examples": {
+                "photo": {
+                  "summary": "Basic Sense API",
+                  "value": {
+                    "query": "What building is this?",
+                    "image": {
+                      "base64": "<BASE64_IMAGE>"
+                    },
+                    "locale": "en-US",
+                    "device": {
+                      "display": "color",
+                      "max_chars": 256,
+                      "speech": true
+                    }
+                  }
+                },
+                "nearby": {
+                  "summary": "Nearby Places",
+                  "value": {
+                    "query": "Any good coffee shops near me?",
+                    "latitude": 40.758,
+                    "longitude": -73.9855,
+                    "locale": "en-US",
+                    "device": {
+                      "display": "none"
+                    }
+                  }
+                },
+                "follow_up": {
+                  "summary": "Follow-up Question",
+                  "value": {
+                    "query": "How tall is it?",
+                    "session_id": "s_9f2c4e7a1b8d4f0e9a6c3b5d7e1f2a4c",
+                    "locale": "en-US"
+                  }
+                },
+                "images": {
+                  "summary": "Answer with Images",
+                  "value": {
+                    "query": "Show me what the Eiffel Tower looks like at night",
+                    "locale": "en-US",
+                    "device": {
+                      "display": "color",
+                      "max_chars": 256,
+                      "speech": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Sense API response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SenseResponse"
+                },
+                "examples": {
+                  "photo": {
+                    "summary": "Photo and Question",
+                    "value": {
+                      "code": 0,
+                      "msg": "success",
+                      "request_id": "req_abc123def456",
+                      "data": {
+                        "query": "What building is this?",
+                        "subject": "Eiffel Tower",
+                        "answer": "This is the Eiffel Tower (Tour Eiffel) in Paris, France, a wrought-iron lattice tower built for the 1889 World's Fair.",
+                        "details": [
+                          "Designed and built by Gustave Eiffel's company between 1887 and 1889.",
+                          "Located on the Champ de Mars in the 7th arrondissement of Paris.",
+                          "Stands approximately 330 meters tall including antennas."
+                        ],
+                        "facts": {
+                          "built": "1887–1889",
+                          "height_or_size": "330 meters",
+                          "location": "Paris, France",
+                          "name": "Eiffel Tower"
+                        },
+                        "results": [
+                          {
+                            "title": "Eiffel Tower",
+                            "url": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+                            "time_published": "2026-11-27T18:53:37Z",
+                            "time_last_crawled": "2026-12-01T09:45:45Z"
+                          },
+                          {
+                            "title": "Eiffel Tower | History, Height, & Facts | Britannica",
+                            "url": "https://www.britannica.com/topic/Eiffel-Tower-Paris-France",
+                            "time_published": "2026-10-27T00:00:00Z",
+                            "time_last_crawled": "2026-12-05T20:20:15Z"
+                          }
+                        ],
+                        "images": [
+                          {
+                            "url": "https://cdn.octen.ai/octen-public-resource/data/wiki/thumbnail_images/7c/7c3e9a.jpg?sdd=1&se=2026-12-07T08%3A52%3A18Z&sig=example",
+                            "description": "Eiffel Tower"
+                          }
+                        ],
+                        "speak": "This is the Eiffel Tower in Paris, built by Gustave Eiffel for the 1889 World's Fair.",
+                        "session_id": "s_9f2c4e7a1b8d4f0e9a6c3b5d7e1f2a4c",
+                        "degraded": false
+                      },
+                      "meta": {
+                        "latency": 3381,
+                        "cost": 0.007
+                      }
+                    }
+                  },
+                  "images": {
+                    "summary": "Answer with Images",
+                    "value": {
+                      "code": 0,
+                      "msg": "success",
+                      "request_id": "req_abc123def456",
+                      "data": {
+                        "query": "Show me what the Eiffel Tower looks like at night",
+                        "subject": "Eiffel Tower",
+                        "answer": "At night, the Eiffel Tower is illuminated and sparkles for five minutes at the start of every hour.",
+                        "details": [
+                          "The current lighting system has been in place since 1985.",
+                          "It has been lit in various ways since its 1889 debut, originally using gaslights."
+                        ],
+                        "facts": {
+                          "location": "Champs de Mars, 7th arrondissement, Paris",
+                          "name": "Eiffel Tower"
+                        },
+                        "results": [
+                          {
+                            "title": "When does the Eiffel Tower sparkle? | Britannica",
+                            "url": "https://www.britannica.com/question/When-does-the-Eiffel-Tower-sparkle",
+                            "time_published": "",
+                            "time_last_crawled": "2026-07-17T02:37:34Z"
+                          }
+                        ],
+                        "images": [
+                          {
+                            "url": "https://cdn.octen.ai/octen-public-resource/data/images/www.toureiffel.paris/be35b341018c34f432e4669514f41121.jpg?sdd=1&se=2026-12-07T08%3A52%3A18Z&sig=example",
+                            "description": "Eiffel Tower at night, Illuminations & light show - OFFICIAL Website"
+                          },
+                          {
+                            "url": "https://cdn.octen.ai/octen-public-resource/data/images/www.toureiffel.paris/ae3a8c7526ec0a8316b3181634ea2964.jpg?sdd=1&se=2026-12-07T08%3A52%3A18Z&sig=example",
+                            "description": "Eiffel Tower at night : photos, light show and glitter"
+                          }
+                        ],
+                        "speak": "At night, the Eiffel Tower is illuminated and sparkles for five minutes at the start of every hour.",
+                        "session_id": "s_ae2d602e87fa7acc5f9e9fcdd00ad836",
+                        "degraded": false
+                      },
+                      "meta": {
+                        "latency": 1778,
+                        "cost": 0.007
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or missing parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "code": 400,
+                  "msg": "Invalid params. query or image is required",
+                  "request_id": "req_abc123def456"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden — Returned when Sense API is not enabled for the account, or when the account balance is insufficient to complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "not_enabled": {
+                    "summary": "Not enabled",
+                    "value": {
+                      "code": 403,
+                      "msg": "Feature is not enabled for this account. Contact us to request beta access.",
+                      "request_id": "req_abc123def456"
+                    }
+                  },
+                  "insufficient_balance": {
+                    "summary": "Insufficient balance",
+                    "value": {
+                      "code": 403,
+                      "msg": "Insufficient balance in account",
+                      "request_id": "req_abc123def456"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — Returned when more than 20 requests are in progress for the account, or when the request exceeds the configured rate limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "concurrency": {
+                    "summary": "Too many requests in progress",
+                    "value": {
+                      "code": 429,
+                      "msg": "Too many sense requests in progress for this account. Wait for one to finish, then retry.",
+                      "request_id": "req_abc123def456"
+                    }
+                  },
+                  "rate_limit": {
+                    "summary": "Rate limit exceeded",
+                    "value": {
+                      "code": 429,
+                      "msg": "Exceeding the rate limit",
+                      "request_id": "req_abc123def456"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "description": "Upstream unavailable — Returned when the image recognition model is temporarily unavailable, or when the image at `image.url` cannot be downloaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "code": 502,
+                  "msg": "Upstream model temporarily unavailable, please retry.",
+                  "request_id": "req_abc123def456"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Could not produce an answer — Returned when the subject cannot be identified and no relevant information is found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "code": 503,
+                  "msg": "Could not produce an answer, please retry.",
+                  "request_id": "req_abc123def456"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/image-search": {
       "post": {
         "summary": "Image Search",
@@ -1902,6 +2193,17 @@
                       "max_links": 200
                     }
                   }
+                },
+                "withHtml": {
+                  "summary": "With Page HTML",
+                  "value": {
+                    "urls": [
+                      "https://octen.ai/"
+                    ],
+                    "include_html": {
+                      "type": "raw"
+                    }
+                  }
                 }
               }
             }
@@ -1953,7 +2255,10 @@
                           { "url": "https://octen.ai/pricing", "anchor_text": "Pricing", "is_external": false },
                           { "url": "https://docs.octen.ai/overview/welcome", "anchor_text": "View Docs", "is_external": false },
                           { "url": "https://github.com/Octen-Team/octen-skills", "anchor_text": "GitHub", "is_external": true }
-                        ]
+                        ],
+                        "html": {
+                          "content": "<!DOCTYPE html><html lang=\"en\" class=\"__variable_e81478 __variable_3ef085 __variable_4a8dc5 __variable_4dc837\"><head><meta charSet=\"utf-8\"/>...</script></body></html>"
+                        }
                       },
                       {
                         "url": "https://docs.octen.ai/api-reference/search",
@@ -7011,7 +7316,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "maxLength": 500,
+            "maxLength": 1000,
             "description": "The search query.\n\n**Operators**\n\n- `site:<domain>`: restrict results to a single domain. For multiple domains, use `include_domains` and `exclude_domains`.\n- `-site:<domain>`: exclude a single domain from the results.\n- `before:<YYYY-MM-DD>`: return only pages published before this date.\n- `after:<YYYY-MM-DD>`: return only pages published after this date.\n- `\"<words>\"`: return only pages that contain every word inside the quotes.\n- `<term> OR <term>`: return pages that match either term."
           }
         },
@@ -9381,6 +9686,300 @@
           }
         }
       },
+      "SenseRequest": {
+        "type": "object",
+        "description": "Request body for the Sense API.",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The question. Optional when `image` is set.",
+            "example": "What building is this?"
+          },
+          "image": {
+            "$ref": "#/components/schemas/SenseImage"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Latitude of the request location, WGS84. Must be provided together with `longitude`.",
+            "example": 40.758
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Longitude of the request location, WGS84. Must be provided together with `latitude`.",
+            "example": -73.9855
+          },
+          "locale": {
+            "type": "string",
+            "description": "Language of the answer, as a BCP 47 tag such as `en-US`. Defaults to the language of `query`.",
+            "example": "en-US"
+          },
+          "device": {
+            "$ref": "#/components/schemas/SenseDevice"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The `session_id` returned by a previous response, for a follow-up question about the same subject. Each `session_id` is retained for 10 minutes; after expiry the question is answered as a new one.",
+            "example": "s_9f2c4e7a1b8d4f0e9a6c3b5d7e1f2a4c"
+          }
+        }
+      },
+      "SenseImage": {
+        "type": "object",
+        "description": "The photo. Optional when `query` is set.",
+        "properties": {
+          "base64": {
+            "type": "string",
+            "description": "Base64-encoded image data, at most 5MB after decoding."
+          },
+          "media_type": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "description": "Image MIME type. Detected from the image data when omitted."
+          },
+          "url": {
+            "type": "string",
+            "description": "Image input as a public `https` URL. The host must be a domain name, not an IP address. Provide either `url` or `base64`, not both. For photos taken by the device, use `base64`."
+          }
+        }
+      },
+      "SenseDevice": {
+        "type": "object",
+        "description": "Controls the answer for the device. Not carried over to follow-up questions.",
+        "properties": {
+          "display": {
+            "type": "string",
+            "enum": [
+              "none",
+              "mono",
+              "color"
+            ],
+            "default": "none",
+            "description": "The screen type.\n\n- `none`: no screen.\n- `mono`: a screen that shows text only.\n- `color`: a screen that shows text and images."
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 1000,
+            "default": 120,
+            "description": "Maximum number of characters in `data.answer`."
+          },
+          "speech": {
+            "type": "boolean",
+            "default": true,
+            "description": "If true, returns `data.speak`."
+          }
+        }
+      },
+      "SenseResponse": {
+        "type": "object",
+        "required": [
+          "request_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "Business status code. 0 indicates success."
+          },
+          "msg": {
+            "type": "string",
+            "description": "A message describing the result."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "The unique identifier for this request."
+          },
+          "data": {
+            "$ref": "#/components/schemas/SenseData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/SenseMeta"
+          }
+        }
+      },
+      "SenseData": {
+        "type": "object",
+        "description": "The main response payload.",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The original query. An empty string when only `image` is sent."
+          },
+          "subject": {
+            "type": "string",
+            "description": "A short name for what the answer is about, such as `Eiffel Tower`. An empty string when there is no subject."
+          },
+          "answer": {
+            "type": "string",
+            "description": "The answer, at most `device.max_chars` characters. A longer answer is truncated and ends with `…`."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Supporting points that don't fit in `answer`. Returned only when `device.display` is `mono` or `color`."
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Key facts about the subject, such as the height of a landmark or the scientific name of a plant. Fields vary by subject."
+          },
+          "candidates": {
+            "type": "array",
+            "description": "A list of possible matches. Returned only when the photo could show one of several similar subjects.",
+            "items": {
+              "$ref": "#/components/schemas/SenseCandidate"
+            }
+          },
+          "results": {
+            "type": "array",
+            "description": "A list of web results the answer is based on.",
+            "items": {
+              "$ref": "#/components/schemas/SenseResult"
+            }
+          },
+          "images": {
+            "type": "array",
+            "description": "A list of images of the subject. Returned only when `device.display` is `color`, in two cases: up to 3 images when the question asks what something looks like, such as `Show me what the Eiffel Tower looks like at night`, and 1 image when the subject of the photo is identified. Not returned when `data.candidates` is returned; each candidate has its own `image`.",
+            "items": {
+              "$ref": "#/components/schemas/SenseImageItem"
+            }
+          },
+          "speak": {
+            "type": "string",
+            "description": "The answer rewritten for text to speech. Returned only when `device.speech` is true."
+          },
+          "places": {
+            "type": "array",
+            "description": "A list of place cards, one per place. Returned only when the question is about places nearby.",
+            "items": {
+              "$ref": "#/components/schemas/Place"
+            }
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session ID. Pass it as `session_id` to ask a follow-up question. Returned only when the answer is reliable enough to follow up on."
+          },
+          "degraded": {
+            "type": "boolean",
+            "description": "Whether part of the processing failed and the answer is based on less information. The causes are listed in `meta.degraded_reasons`."
+          }
+        }
+      },
+      "SenseCandidate": {
+        "type": "object",
+        "description": "A possible match for the subject.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the candidate."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the photo may show this candidate, or how to tell it apart."
+          },
+          "image": {
+            "type": "object",
+            "description": "An image of the candidate. Returned only when `device.display` is `color`.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The image URL."
+              },
+              "description": {
+                "type": "string",
+                "description": "Text description of the image."
+              }
+            }
+          }
+        }
+      },
+      "SenseResult": {
+        "type": "object",
+        "description": "A single web result.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The title of the result page."
+          },
+          "url": {
+            "type": "string",
+            "description": "The URL of the result page."
+          },
+          "time_published": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Publish time in ISO 8601."
+          },
+          "time_last_crawled": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last crawl time in ISO 8601."
+          }
+        }
+      },
+      "SenseImageItem": {
+        "type": "object",
+        "description": "An image of the subject.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The image URL."
+          },
+          "description": {
+            "type": "string",
+            "description": "Text description of the image."
+          }
+        }
+      },
+      "SenseMeta": {
+        "type": "object",
+        "description": "Additional metadata for the Sense API request.",
+        "properties": {
+          "latency": {
+            "type": "number",
+            "description": "Response time in milliseconds."
+          },
+          "cost": {
+            "type": "number",
+            "description": "Amount charged for this request in USD."
+          },
+          "degraded_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "search_timeout",
+                "search_failed",
+                "image_search_timeout",
+                "image_search_failed",
+                "place_search_timeout",
+                "place_search_failed",
+                "news_search_timeout",
+                "news_search_failed",
+                "business_search_timeout",
+                "business_search_failed",
+                "perceive_failed",
+                "refine_failed",
+                "no_evidence",
+                "compose_failed",
+                "session_read_failed",
+                "session_write_failed"
+              ]
+            },
+            "description": "A list of degradation causes. Returned only when `data.degraded` is true. New values may be added."
+          }
+        }
+      },
       "PulseSearchRequest": {
         "type": "object",
         "required": [
@@ -9629,7 +10228,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "maxLength": 500,
+            "maxLength": 1000,
             "description": "The original search query."
           },
           "max_queries": {
@@ -9787,6 +10386,20 @@
                 "description": "Maximum number of links to return per URL."
               }
             }
+          },
+          "include_html": {
+            "type": "object",
+            "description": "Controls whether to return the page's HTML.",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "raw"
+                ],
+                "default": "raw",
+                "description": "`raw` returns the HTML as fetched."
+              }
+            }
           }
         }
       },
@@ -9941,6 +10554,16 @@
               "$ref": "#/components/schemas/ExtractLink"
             },
             "description": "Links detected on the page, deduplicated. Returned for successful results when `include_links` is set and links are detected on the page."
+          },
+          "html": {
+            "type": "object",
+            "description": "The page's HTML. Returned for successful results when `include_html` is set and the page is HTML.",
+            "properties": {
+              "content": {
+                "type": "string",
+                "description": "HTML content, at most 10MB. Longer HTML is truncated from the end."
+              }
+            }
           },
           "error_message": {
             "type": "string",
@@ -10404,6 +11027,7 @@
           "model": {
             "type": "string",
             "enum": [
+              "openai/gpt-6.3-astra",
               "openai/gpt-6.2-astra",
               "openai/gpt-6.2-sol",
               "openai/gpt-6.1-sol",
@@ -11513,6 +12137,7 @@
           "model": {
             "type": "string",
             "enum": [
+              "openai/gpt-6.3-astra",
               "openai/gpt-6.2-astra",
               "openai/gpt-6.2-sol",
               "openai/gpt-6.1-sol",
@@ -12786,7 +13411,7 @@
           "count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 10,
+            "maximum": 30,
             "default": 5,
             "description": "Number of results to return."
           },
@@ -14150,6 +14775,7 @@
           "model": {
             "type": "string",
             "enum": [
+              "openai/gpt-6.3-astra",
               "openai/gpt-6.2-astra",
               "openai/gpt-6.2-sol",
               "openai/gpt-6.1-sol",
