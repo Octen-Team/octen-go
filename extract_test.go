@@ -26,6 +26,7 @@ func TestExtractSendsEveryParameter(t *testing.T) {
 		MaxAgeSeconds: Int(3600), Format: String("text"), Timeout: Int(45),
 		IncludeImages: Bool(true), IncludeVideos: Bool(false), IncludeAudio: Bool(true),
 		IncludeLinks: &ExtractLinksOptions{Scope: String("prefer_external"), MaxLinks: Int(7)},
+		IncludeHTML:  &ExtractHTMLOptions{Type: String("raw")},
 	}
 	cases := []struct {
 		name, want string
@@ -33,10 +34,12 @@ func TestExtractSendsEveryParameter(t *testing.T) {
 	}{
 		{"every field", `{"urls":["https://a.example/1","https://b.example/2"],"mode":"advanced","query":"pricing",` +
 			`"max_age_seconds":3600,"format":"text","timeout":45,"include_images":true,"include_videos":false,` +
-			`"include_audio":true,"include_links":{"scope":"prefer_external","max_links":7}}`, full},
+			`"include_audio":true,"include_links":{"scope":"prefer_external","max_links":7},"include_html":{"type":"raw"}}`, full},
 		{"unset fields omitted", `{"urls":["https://a.example/1"]}`, ExtractParams{URLs: []string{"https://a.example/1"}}},
 		{"empty include_links sent as {}", `{"urls":["https://a.example/1"],"include_links":{}}`,
 			ExtractParams{URLs: []string{"https://a.example/1"}, IncludeLinks: &ExtractLinksOptions{}}},
+		{"empty include_html sent as {}", `{"urls":["https://a.example/1"],"include_html":{}}`,
+			ExtractParams{URLs: []string{"https://a.example/1"}, IncludeHTML: &ExtractHTMLOptions{}}},
 		{"zero values sent when set", `{"urls":["https://a.example/1"],"query":"","max_age_seconds":0,"timeout":0,"include_images":false}`,
 			ExtractParams{URLs: []string{"https://a.example/1"}, Query: String(""), MaxAgeSeconds: Int(0), Timeout: Int(0), IncludeImages: Bool(false)}},
 		{"mode auto, scope only", `{"urls":["https://a.example/1"],"mode":"auto","include_links":{"scope":"prefer_internal"}}`,
@@ -206,6 +209,38 @@ func TestExtractResponseDecodes(t *testing.T) {
 	if u.TotalURLs != 3 || u.SuccessfulURLs != 2 || u.SuccessfulByMode.StandardURLs != 1 || u.SuccessfulByMode.AdvancedURLs != 1 ||
 		resp.Meta.Latency != 1832 || resp.Meta.Warning == nil || *resp.Meta.Warning != "" {
 		t.Errorf("meta: %+v usage %+v", resp.Meta, u)
+	}
+}
+
+// A recorded production response (example.com, 2026-12-14) cut to its English text, plus a second
+// URL that has no HTML; the warning wording follows the server.
+const extractHTMLBody = `{"code":0,"msg":"success","request_id":"req_html","data":{"results":[
+ {"url":"https://example.com","status":"success","resolved_mode":"standard","title":"Example Domain",
+  "html":{"content":"\u003c!DOCTYPE html\u003e\u003chtml lang=\"en\"\u003e\u003chead\u003e\u003ctitle\u003eExample Domain\u003c/title\u003e\u003c/head\u003e\u003cbody\u003e\u003cp lang=\"en\"\u003eThis domain is for use in documentation examples without needing permission.\u003c/p\u003e\u003c/body\u003e\u003c/html\u003e"}},
+ {"url":"https://octen.ai/","status":"success","resolved_mode":"standard","title":"Octen"}]},
+ "meta":{"usage":{"total_urls":2,"successful_urls":2},"latency":1601,"warning":"No HTML available for https://octen.ai/"}}`
+
+func TestExtractResponseDecodesHTML(t *testing.T) {
+	s := newFakeServer(t, func(w http.ResponseWriter, r *http.Request, n int) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, extractHTMLBody)
+	})
+	c := newTestClient(t, s.URL)
+	resp, err := c.Extract.Extract(context.Background(), ExtractParams{URLs: []string{"https://example.com"}, IncludeHTML: &ExtractHTMLOptions{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := resp.Data.Results
+	want := `<!DOCTYPE html><html lang="en"><head><title>Example Domain</title></head><body><p lang="en">` +
+		`This domain is for use in documentation examples without needing permission.</p></body></html>`
+	if len(rs) != 2 {
+		t.Fatalf("results = %d, want 2", len(rs))
+	}
+	if rs[0].HTML == nil || rs[0].HTML.Content != want {
+		t.Fatalf("html = %+v", rs[0].HTML)
+	}
+	if rs[1].HTML != nil || resp.Meta.Warning == nil || *resp.Meta.Warning != "No HTML available for https://octen.ai/" {
+		t.Errorf("second result html = %+v, warning = %v", rs[1].HTML, resp.Meta.Warning)
 	}
 }
 

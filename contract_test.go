@@ -421,7 +421,7 @@ func hasOption(opts, want string) bool {
 }
 
 // goNames are the json name parts that are not simply capitalised in Go field names.
-var goNames = map[string]string{"id": "ID", "url": "URL", "urls": "URLs", "hq": "HQ", "cik": "CIK", "linkedin": "LinkedIn", "fps": "FPS"}
+var goNames = map[string]string{"id": "ID", "url": "URL", "urls": "URLs", "hq": "HQ", "cik": "CIK", "linkedin": "LinkedIn", "fps": "FPS", "html": "HTML"}
 
 func goFieldName(jsonName string) string {
 	var b strings.Builder

@@ -35,7 +35,7 @@ func fakeAPI(t *testing.T) (*httptest.Server, func() []seen) {
 		"/image-search":    `{"code":0,"msg":"","request_id":"rid-image-search","data":{"results":[{"url":"https://example.com/i.jpg","width":10}]}}`,
 		"/video-search":    `{"code":0,"msg":"","request_id":"rid-video-search","data":{"results":[{"url":"https://example.com/v","duration_seconds":78}]}}`,
 		"/design-search":   `{"code":0,"msg":"success","request_id":"rid-design-search","data":{"images":[{"type":"slide","group":{"group_id":"g","position":1,"total":2}}],"results":[]}}`,
-		"/extract": `{"code":0,"msg":"success","request_id":"rid-extract","data":{"results":[{"url":"https://example.com/a","status":"success","resolved_mode":"standard","full_content":"# A","page_structure":null,` +
+		"/extract": `{"code":0,"msg":"success","request_id":"rid-extract","data":{"results":[{"url":"https://example.com/a","status":"success","resolved_mode":"standard","full_content":"# A","page_structure":null,"html":{"content":"<html></html>"},` +
 			`"links":[{"url":"https://example.com/b","anchor_text":"B","is_external":false}]},{"url":"https://broken.invalid/","status":"failed","error_message":"failed"}]},` +
 			`"meta":{"usage":{"total_urls":2,"successful_urls":1,"successful_by_mode":{"standard_urls":1,"advanced_urls":0}}}}`,
 		"/embedding": `{"code":0,"msg":"success","request_id":"rid-embedding","data":{"results":[{"index":0,"embedding":[0.1,0.2]},{"index":1,"embedding":[0.3,0.4]}],` +
@@ -94,8 +94,8 @@ func checkInput(in fakeInput, images bool) error {
 }
 
 // checkBody rejects a body without the input its path requires: one valid entry in inputs for
-// image and video search, a query or images.group_id for design search, urls and an include_links
-// object for extract, an input array for embedding, a model and input.contents for VL embedding,
+// image and video search, a query or images.group_id for design search, urls, include_links {} and
+// include_html {"type":"raw"} for extract, an input array for embedding, a model and input.contents for VL embedding,
 // and a query elsewhere.
 func checkBody(path string, body []byte) error {
 	var b struct {
@@ -103,6 +103,7 @@ func checkBody(path string, body []byte) error {
 		Inputs       []fakeInput     `json:"inputs"`
 		URLs         []string        `json:"urls"`
 		IncludeLinks json.RawMessage `json:"include_links"`
+		IncludeHTML  json.RawMessage `json:"include_html"`
 		Input        json.RawMessage `json:"input"`
 		Model        string          `json:"model"`
 		Images       *struct {
@@ -123,8 +124,8 @@ func checkBody(path string, body []byte) error {
 		}
 	case "/extract":
 		// The consumer sends include_links as {} to prove an empty options struct reaches the wire.
-		if len(b.URLs) == 0 || b.Inputs != nil || string(b.IncludeLinks) != "{}" {
-			return errors.New("want urls and include_links {}")
+		if len(b.URLs) == 0 || b.Inputs != nil || string(b.IncludeLinks) != "{}" || string(b.IncludeHTML) != `{"type":"raw"}` {
+			return errors.New(`want urls, include_links {} and include_html {"type":"raw"}`)
 		}
 	case "/embedding":
 		var input []string
@@ -233,7 +234,7 @@ func TestConsumerModule(t *testing.T) {
 		t.Fatalf("server saw %d requests, want %d: %+v", len(got), len(wantPaths), got)
 	}
 	for i, r := range got {
-		if r.path != wantPaths[i] || r.key != "e2e-key" || r.agent != "octen-go-sdk/0.8.1" {
+		if r.path != wantPaths[i] || r.key != "e2e-key" || r.agent != "octen-go-sdk/0.8.2" {
 			t.Errorf("request %d = %+v, want path %s with the SDK key and user agent", i, r, wantPaths[i])
 		}
 	}
@@ -301,10 +302,12 @@ func TestFakeAPIChecksBodyShape(t *testing.T) {
 		{"/design-search", `{"images":{"group_id":"g"}}`, true},
 		{"/design-search", `{"inputs":[{"type":"text","data":"q"}]}`, false},
 		{"/design-search", `{"images":{"group_id":""}}`, false},
-		{"/extract", `{"urls":["https://example.com/a"],"include_links":{}}`, true},
-		{"/extract", `{"urls":["https://example.com/a"]}`, false},
-		{"/extract", `{"urls":[],"include_links":{}}`, false},
-		{"/extract", `{"query":"q","include_links":{}}`, false},
+		{"/extract", `{"urls":["https://example.com/a"],"include_links":{},"include_html":{"type":"raw"}}`, true},
+		{"/extract", `{"urls":["https://example.com/a"],"include_html":{"type":"raw"}}`, false},
+		{"/extract", `{"urls":["https://example.com/a"],"include_links":{}}`, false},
+		{"/extract", `{"urls":["https://example.com/a"],"include_links":{},"include_html":{}}`, false},
+		{"/extract", `{"urls":[],"include_links":{},"include_html":{"type":"raw"}}`, false},
+		{"/extract", `{"query":"q","include_links":{},"include_html":{"type":"raw"}}`, false},
 		{"/embedding", `{"input":["a"]}`, true},
 		{"/embedding", `{"input":"a"}`, false},
 		{"/embedding", `{"input":[]}`, false},

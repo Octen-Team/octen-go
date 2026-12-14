@@ -18,6 +18,12 @@ type ExtractLinksOptions struct {
 	MaxLinks *int    `json:"max_links,omitempty"`
 }
 
+// ExtractHTMLOptions asks for each page's full HTML as fetched. Type "raw" is the only value; an
+// empty value (&ExtractHTMLOptions{}) is sent as {} and means raw. nil leaves HTML out.
+type ExtractHTMLOptions struct {
+	Type *string `json:"type,omitempty" enum:"raw"`
+}
+
 // ExtractParams is the request body of Extract. URLs must hold 1 to 20 URLs, each non-blank and at
 // most 2048 characters. Timeout is the per-URL limit on the server, not the HTTP timeout of the call.
 type ExtractParams struct {
@@ -31,6 +37,7 @@ type ExtractParams struct {
 	IncludeVideos *bool                `json:"include_videos,omitempty"`
 	IncludeAudio  *bool                `json:"include_audio,omitempty"`
 	IncludeLinks  *ExtractLinksOptions `json:"include_links,omitempty"`
+	IncludeHTML   *ExtractHTMLOptions  `json:"include_html,omitempty"`
 }
 
 // validate counts URL length in Unicode code points, like the TypeScript SDK.
@@ -62,6 +69,11 @@ type ExtractLink struct {
 	IsExternal bool   `json:"is_external,omitempty"`
 }
 
+// ExtractHTML is the page's full HTML, cut at 10 MiB. A response holds at most 50 MiB of HTML.
+type ExtractHTML struct {
+	Content string `json:"content,omitempty"`
+}
+
 // ExtractPageStructure is the detected page structure; Secondary is nil when no sub-type applies.
 type ExtractPageStructure struct {
 	Primary   string  `json:"primary,omitempty"`
@@ -76,7 +88,8 @@ type ExtractCategory struct {
 
 // ExtractResult is the result for one URL. Status is "success" or "failed"; a failed item carries
 // ErrorMessage and is not billed. ResolvedMode is the mode a successful URL is billed at.
-// PageStructure and Category are nil when the server cannot determine them.
+// PageStructure and Category are nil when the server cannot determine them. HTML is nil when it was
+// not asked for or none is available; Meta.Warning says why.
 type ExtractResult struct {
 	URL             string                 `json:"url,omitempty"`
 	Status          string                 `json:"status,omitempty"`
@@ -94,6 +107,7 @@ type ExtractResult struct {
 	Videos          []ExtractMediaResource `json:"videos,omitempty"`
 	Audio           []ExtractMediaResource `json:"audio,omitempty"`
 	Links           []ExtractLink          `json:"links,omitempty"`
+	HTML            *ExtractHTML           `json:"html,omitempty"`
 	ErrorMessage    string                 `json:"error_message,omitempty"`
 }
 
