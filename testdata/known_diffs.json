@@ -6,13 +6,5 @@
   {
     "path": "MonitorUpdateRequest.webhook.url#required",
     "reason": "The spec marks webhook.url required on update, but the server accepts {\"rotate_secret\": true} alone for a monitor that already has a webhook, as the Monitor Webhooks docs show. The SDK sends url only when set."
-  },
-  {
-    "path": "ExtractRequest.include_html",
-    "reason": "Served by the API since 2026-12-14 but not yet in the public OpenAPI spec. Remove when the snapshot is refreshed."
-  },
-  {
-    "path": "ExtractResponse.data.results[].html",
-    "reason": "Served by the API since 2026-12-14 but not yet in the public OpenAPI spec. Remove when the snapshot is refreshed."
   }
 ]
