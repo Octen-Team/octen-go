@@ -19,7 +19,7 @@ It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News
 ## Install
 
 ```bash
-go get github.com/Octen-Team/octen-go@v0.8.2
+go get github.com/Octen-Team/octen-go@v0.8.3
 ```
 
 Create an API key in your Octen account and either pass it with `octen.WithAPIKey` or set the `OCTEN_API_KEY` environment variable. Surrounding whitespace is trimmed from the key.
@@ -283,6 +283,8 @@ if err == nil && vl.Data != nil {
 ```
 
 `ResultType` (`result_type`) on Web Search and on Broad Search's `SearchOptions` is `standard` (the default) or `dynamic`; it is case-sensitive and the SDK sends only the value you set. It determines how results are returned: `standard` returns results as the fields you set specify, while `dynamic` returns only relevant results, up to `Count`, and adjusts highlight length per result. So with `dynamic`, `Count` is a maximum (fewer results, possibly none, can come back) and `Highlight.MaxTokens` is a cap that Octen may adjust per result. Web Search echoes the value used in `resp.Meta.ResultType`; Broad Search does not.
+
+`UserLocation` (`user_location`) is the approximate location of the user, on Web Search, Web Search Premier, Broad Search's `SearchOptions` and Image Search: `&octen.UserLocation{Type: octen.String("approximate"), City: octen.String("San Francisco"), Country: octen.String("US")}`, with `Region` and `Timezone` as well. `Country` is a two-letter ISO 3166-1 alpha-2 code or a country name. `Type` is optional; its only accepted value is `approximate`. `UserLocation` is the same type as `PlaceUserLocation`.
 
 Web Search Premier takes `SearchParams` and returns `*SearchResponse`, the same types as Web Search, so code written for one works with the other. Video Search is an invite-only beta; with a key that has no access the server refuses the call. In Design Search, `DesignFacts` and `Group.Master` are free-form maps decided by the server; set `Images.DesignFacts` or `Images.Snippet.Enable` to `false` to leave them out, and `Images.Enable` or `WebSearch.Enable` to `false` to skip a result list.
 

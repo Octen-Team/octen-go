@@ -22,7 +22,7 @@ type PlaceWebSearchOptions struct {
 	EndTime        *string             `json:"end_time,omitempty"`
 }
 
-// PlaceUserLocation is an approximate user location.
+// PlaceUserLocation is the approximate location of the user.
 type PlaceUserLocation struct {
 	Type     *string `json:"type,omitempty" enum:"approximate"`
 	City     *string `json:"city,omitempty"`
@@ -30,6 +30,10 @@ type PlaceUserLocation struct {
 	Country  *string `json:"country,omitempty"`
 	Timezone *string `json:"timezone,omitempty"`
 }
+
+// UserLocation is the approximate location of the user, carried by SearchParams,
+// WebSearchOptions and ImageSearchParams; the same type as PlaceUserLocation.
+type UserLocation = PlaceUserLocation
 
 // PlaceSearchParams is the request body of PlaceSearch.
 type PlaceSearchParams struct {

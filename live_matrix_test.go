@@ -1258,3 +1258,80 @@ func TestLiveMatrixDesignSearchStartEnd(t *testing.T) {
 		return rs
 	})
 }
+
+// user_location on the four search endpoints: validated by the server (checked against production on 2026-12-17),
+// so a 400 naming the field proves the request carried it. Broad Search reads it inside search_options.
+func TestLiveMatrixUserLocation(t *testing.T) {
+	c := liveClient(t)
+	q := "best coffee shops"
+	calls := []struct {
+		name string
+		run  func(ctx context.Context, loc *octen.UserLocation) (string, error)
+	}{
+		{"search", func(ctx context.Context, loc *octen.UserLocation) (string, error) {
+			r, err := c.Search.Search(ctx, octen.SearchParams{Query: q, Count: octen.Int(1), UserLocation: loc})
+			if err != nil {
+				return "", err
+			}
+			return r.RequestID, nil
+		}},
+		{"searchPremier", func(ctx context.Context, loc *octen.UserLocation) (string, error) {
+			r, err := c.Search.SearchPremier(ctx, octen.SearchParams{Query: q, Count: octen.Int(1), UserLocation: loc})
+			if err != nil {
+				return "", err
+			}
+			return r.RequestID, nil
+		}},
+		{"broadSearch", func(ctx context.Context, loc *octen.UserLocation) (string, error) {
+			r, err := c.Search.BroadSearch(ctx, octen.BroadSearchParams{Query: q, MaxQueries: octen.Int(1),
+				SearchOptions: &octen.WebSearchOptions{Count: octen.Int(1), UserLocation: loc}})
+			if err != nil {
+				return "", err
+			}
+			return r.RequestID, nil
+		}},
+		{"imageSearch", func(ctx context.Context, loc *octen.UserLocation) (string, error) {
+			r, err := c.ImageSearch.Search(ctx, octen.ImageSearchParams{Inputs: []octen.ImageSearchInput{{Type: "text", Data: octen.String("coffee shop interior")}},
+				Count: octen.Int(1), UserLocation: loc})
+			if err != nil {
+				return "", err
+			}
+			return r.RequestID, nil
+		}},
+	}
+	invalid := []struct {
+		name string
+		loc  *octen.UserLocation
+		want string
+	}{
+		{"country=asdf", &octen.UserLocation{Country: octen.String("asdf")}, "user_location.country must be an ISO 3166-1 alpha-2 code"},
+		{"timezone=Mars/Olympus", &octen.UserLocation{Timezone: octen.String("Mars/Olympus")}, "user_location.timezone must be an IANA time zone name"},
+		{"city of 101 chars", &octen.UserLocation{City: octen.String(strings.Repeat("a", 101))}, "user_location.city must be at most 100 characters"},
+		{"type=exact", &octen.UserLocation{Type: octen.String("exact")}, "user_location.type must be approximate"},
+	}
+	valid := &octen.UserLocation{Type: octen.String("approximate"), City: octen.String("San Francisco"), Region: octen.String("California"),
+		Country: octen.String("US"), Timezone: octen.String("America/Los_Angeles")}
+	for _, call := range calls {
+		for _, tc := range invalid {
+			t.Run(call.name+" "+tc.name, func(t *testing.T) {
+				_, err := call.run(liveContext(t), tc.loc)
+				var apiErr *octen.APIError
+				if !errors.As(err, &apiErr) {
+					t.Fatalf("want an API error, got %v", err)
+				}
+				t.Logf("status=%d request_id=%s msg=%q", apiErr.StatusCode, apiErr.RequestID, apiErr.Message)
+				if !errors.Is(err, octen.ErrBadRequest) || apiErr.StatusCode != http.StatusBadRequest || !strings.Contains(apiErr.Message, tc.want) {
+					t.Fatalf("status = %d, message = %q, want 400 containing %q", apiErr.StatusCode, apiErr.Message, tc.want)
+				}
+			})
+		}
+		t.Run(call.name+" valid", func(t *testing.T) {
+			start := time.Now()
+			rid, err := call.run(liveContext(t), valid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			matrixOK(t, rid, start)
+		})
+	}
+}
