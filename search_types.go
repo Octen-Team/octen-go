@@ -33,6 +33,7 @@ type SearchParams struct {
 	Format         *string             `json:"format,omitempty" enum:"markdown,text"`
 	Safesearch     *string             `json:"safesearch,omitempty" enum:"off,strict"`
 	IncludeImages  *bool               `json:"include_images,omitempty"`
+	UserLocation   *UserLocation       `json:"user_location,omitempty"`
 }
 
 // SearchResultImage is an image attached to a web result.

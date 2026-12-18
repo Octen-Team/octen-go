@@ -17,6 +17,7 @@ type ImageSearchParams struct {
 	IncludeDomains []string           `json:"include_domains,omitempty"`
 	ExcludeDomains []string           `json:"exclude_domains,omitempty"`
 	Safesearch     *string            `json:"safesearch,omitempty" enum:"off,strict"`
+	UserLocation   *UserLocation      `json:"user_location,omitempty"`
 }
 
 func (p ImageSearchParams) validate() error {

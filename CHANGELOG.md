@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.8.3
+
+### Added
+
+- `user_location` (the approximate location of the user) on Web Search, Web Search Premier, Broad Search (`search_options`) and Image Search: a `UserLocation` field on `SearchParams`, `WebSearchOptions` and `ImageSearchParams`, with `Type` (`"approximate"`), `City`, `Region`, `Country` (a two-letter ISO 3166-1 alpha-2 code or a country name) and `Timezone`. `UserLocation` is an alias of `PlaceUserLocation`, so a value built for Place Search can be reused as is. Request bodies without it do not change.
+
 ## 0.8.2
 
 ### Added
