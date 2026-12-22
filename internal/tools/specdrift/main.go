@@ -1,6 +1,6 @@
 // Command specdrift compares the SDK endpoints' schemas and the request values the SDK relies on
 // (localChecks) in the live OpenAPI spec with testdata/openapi.json, which it never rewrites. Exit
-// codes: 0 no drift, 1 drift or a live schema it does not support, 2 cannot run.
+// codes: 0 no drift, 1 drift or a live schema it does not support, 2 cannot run or read localChecks.
 package main
 
 import (

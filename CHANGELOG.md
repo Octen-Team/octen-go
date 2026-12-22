@@ -14,7 +14,7 @@ Request and response types now match the public API reference of 2026-12-22 (`te
 
 ### Fixed
 
-- `specdrift` compares request objects that have no properties, and a live schema it does not support no longer stops it from comparing the others.
+- `specdrift` compares request objects that have no properties, and a live schema it does not support no longer stops it from comparing the others. It still stops when it cannot read a request value the SDK relies on, such as Extract `urls`.
 
 ## 0.8.3
 
