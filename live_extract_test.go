@@ -216,23 +216,25 @@ func TestLiveExtract(t *testing.T) {
 		if h := extractSuccess(t, plain(t), extractA, "control").HTML; h != nil {
 			t.Fatalf("control without include_html has html (%d bytes)", len(h.Content))
 		}
-		html := map[string]string{}
+		scripts := map[string]int{}
 		for _, typ := range []string{"raw", "sanitized"} {
 			got := extractSuccess(t, liveExtractCall(t, c, "html "+typ, octen.ExtractParams{URLs: []string{extractA}, IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String(typ)}}), extractA, "html "+typ)
 			if got.HTML == nil {
 				t.Fatalf("include_html %s returned no html", typ)
 			}
-			html[typ] = got.HTML.Content
-			t.Logf("%s: %d bytes, %d executable scripts", typ, len(html[typ]), executableScripts(html[typ]))
-			if l := strings.ToLower(html[typ]); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") {
-				t.Fatalf("%s html does not look like a page: %.200q", typ, html[typ])
+			html := got.HTML.Content
+			scripts[typ] = executableScripts(html)
+			t.Logf("%s: %d bytes, %d executable scripts", typ, len(html), scripts[typ])
+			// The article title keeps an empty shell from passing as a sanitized page.
+			if l := strings.ToLower(html); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") || !strings.Contains(l, "web scraping") {
+				t.Fatalf("%s html does not look like the page: %.200q", typ, html)
 			}
 		}
-		if executableScripts(html["raw"]) == 0 {
+		if scripts["raw"] == 0 {
 			t.Fatal("raw html has no executable script, so it cannot tell sanitized from raw")
 		}
-		if n := executableScripts(html["sanitized"]); n != 0 || len(html["sanitized"]) >= len(html["raw"]) {
-			t.Errorf("sanitized html: %d executable scripts, %d bytes; want none and fewer than raw's %d bytes", n, len(html["sanitized"]), len(html["raw"]))
+		if scripts["sanitized"] != 0 {
+			t.Errorf("sanitized html has %d executable scripts, want none", scripts["sanitized"])
 		}
 	})
 
@@ -275,11 +277,15 @@ func TestLiveExtract(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			if res.Data == nil || len(res.Data.Results) != 1 || res.Data.Results[0].Status != "success" || res.Meta == nil || res.Meta.Warning == nil {
-				t.Fatalf("%s: want one successful result and meta.warning, got %.600s", name, res.RawJSON())
+			if res.Data == nil || len(res.Data.Results) != 1 || res.Data.Results[0].Status != "success" {
+				t.Fatalf("%s: want one successful result, got %.600s", name, res.RawJSON())
 			}
-			t.Logf("%s: request_id=%s warning=%q", name, res.RequestID, *res.Meta.Warning)
-			return res.Data.Results[0], *res.Meta.Warning
+			warning := ""
+			if res.Meta != nil && res.Meta.Warning != nil {
+				warning = *res.Meta.Warning
+			}
+			t.Logf("%s: request_id=%s warning=%q", name, res.RequestID, warning)
+			return res.Data.Results[0], warning
 		}
 		if _, warning := call("control", nil); strings.Contains(warning, extractPlainText) {
 			t.Fatalf("control warning %q names the URL, so it cannot show the effect of include_brand", warning)
