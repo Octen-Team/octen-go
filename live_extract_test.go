@@ -35,7 +35,8 @@ const (
 var (
 	markdownLink    = regexp.MustCompile(`\]\(https?://`)
 	markdownHeading = regexp.MustCompile(`(?m)^#{1,6} `)
-	paragraphTag    = regexp.MustCompile(`(?i)<p[\s>]`)
+	paragraph       = regexp.MustCompile(`(?is)<p[\s>].*?</p>`)
+	htmlTag         = regexp.MustCompile(`<[^>]*>`)
 	scriptTag       = regexp.MustCompile(`(?i)<script\b[^>]*>`)
 	scriptType      = regexp.MustCompile(`(?i)\btype\s*=\s*["']?([^"'\s>]+)`)
 	hexColor        = regexp.MustCompile(`^#[0-9A-F]{6}$`)
@@ -50,6 +51,15 @@ func executableScripts(html string) int {
 		if m == nil || strings.EqualFold(m[1], "module") || strings.Contains(strings.ToLower(m[1]), "javascript") {
 			n++
 		}
+	}
+	return n
+}
+
+// paragraphText returns how many bytes of text the paragraphs hold.
+func paragraphText(html string) int {
+	n := 0
+	for _, p := range paragraph.FindAllString(html, -1) {
+		n += len(strings.TrimSpace(htmlTag.ReplaceAllString(p, "")))
 	}
 	return n
 }
@@ -225,11 +235,11 @@ func TestLiveExtract(t *testing.T) {
 			}
 			html := got.HTML.Content
 			scripts[typ] = executableScripts(html)
-			t.Logf("%s: %d bytes, %d executable scripts", typ, len(html), scripts[typ])
-			// The paragraph count keeps a page that lost its body from passing as sanitized.
-			paragraphs := len(paragraphTag.FindAllString(html, -1))
-			if l := strings.ToLower(html); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") || paragraphs < 10 {
-				t.Fatalf("%s html is not the whole article (%d paragraphs): %.200q", typ, paragraphs, html)
+			text := paragraphText(html)
+			t.Logf("%s: %d bytes, %d of them paragraph text, %d executable scripts", typ, len(html), text, scripts[typ])
+			// The article has about 17 KB of paragraph text; a page that lost it is not a sanitized page.
+			if l := strings.ToLower(html); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") || text < 5000 {
+				t.Fatalf("%s html is not the whole article: %.200q", typ, html)
 			}
 		}
 		if scripts["raw"] == 0 {
