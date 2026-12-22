@@ -19,7 +19,7 @@ It covers thirteen endpoints: Web Search, Web Search Premier, Broad Search, News
 ## Install
 
 ```bash
-go get github.com/Octen-Team/octen-go@v0.8.3
+go get github.com/Octen-Team/octen-go@v0.8.4
 ```
 
 Create an API key in your Octen account and either pass it with `octen.WithAPIKey` or set the `OCTEN_API_KEY` environment variable. Surrounding whitespace is trimmed from the key.
@@ -161,7 +161,7 @@ if err == nil && pulse.Meta != nil && pulse.Meta.Usage != nil {
 // Place Search: POST /place-search (its own service, like Image, Video and Design Search below)
 places, err := client.PlaceSearch.Search(ctx, octen.PlaceSearchParams{
 	Query:     "Korean restaurants",
-	Places:    &octen.PlaceCardOptions{Count: octen.Int(5)},
+	Places:    &octen.PlaceCardOptions{Count: octen.Int(5), Sort: octen.String("distance")}, // nearest first
 	Latitude:  octen.Float64(37.788),
 	Longitude: octen.Float64(-122.4075),
 	Radius:    octen.Int(2000), // meters, needs latitude and longitude
@@ -233,6 +233,7 @@ pages, err := client.Extract.Extract(ctx, octen.ExtractParams{
 	IncludeImages: octen.Bool(true),
 	IncludeLinks:  &octen.ExtractLinksOptions{MaxLinks: octen.Int(20)}, // &octen.ExtractLinksOptions{} uses the server defaults
 	IncludeHTML:   &octen.ExtractHTMLOptions{Type: octen.String("raw")}, // each page's full HTML in HTML.Content
+	IncludeBrand:  &octen.ExtractBrandOptions{}, // each page's brand information in Brand
 })
 if err == nil && pages.Data != nil {
 	for _, item := range pages.Data.Results { // match items to your input by URL
@@ -286,9 +287,11 @@ if err == nil && vl.Data != nil {
 
 `UserLocation` (`user_location`) is the approximate location of the user, on Web Search, Web Search Premier, Broad Search's `SearchOptions` and Image Search: `&octen.UserLocation{Type: octen.String("approximate"), City: octen.String("San Francisco"), Country: octen.String("US")}`, with `Region` and `Timezone` as well. `Country` is a two-letter ISO 3166-1 alpha-2 code or a country name. `Type` is optional; its only accepted value is `approximate`. `UserLocation` is the same type as `PlaceUserLocation`.
 
+In Place Search, `Places.Mode` is `standard` (the default) or `lite`, and `Places.Sort` is `relevance` (the default) or `distance`, which sorts from nearest to farthest and requires `Latitude` and `Longitude`.
+
 Web Search Premier takes `SearchParams` and returns `*SearchResponse`, the same types as Web Search, so code written for one works with the other. Video Search is an invite-only beta; with a key that has no access the server refuses the call. In Design Search, `DesignFacts` and `Group.Master` are free-form maps decided by the server; set `Images.DesignFacts` or `Images.Snippet.Enable` to `false` to leave them out, and `Images.Enable` or `WebSearch.Enable` to `false` to skip a result list.
 
-Extract notes: each URL gets its own result with a `Status`, so a call can succeed while some URLs fail (`Status` is `"failed"` with an `ErrorMessage`); failed URLs are not billed. Match results to your input by `URL` rather than by position. With `Query`, each result carries `Highlights` instead of `FullContent`. `Mode` is `standard` (the default), `advanced` (slower, more expensive, for pages that are hard to reach) or `auto` (picks one per URL); each result's `ResolvedMode` is the mode that URL is billed at, and `Meta.Usage.SuccessfulByMode` counts them. The body's `Timeout` (1 to 60 s, default 30) bounds each URL on the server; it is not the SDK's HTTP timeout, which Extract derives from it (see [Client options](#client-options)). `IncludeLinks` set to `&octen.ExtractLinksOptions{}` is sent as `{}` and returns links with the server defaults; `nil` leaves links out. `IncludeHTML` returns each successful page's full HTML as fetched (not cleaned or sanitized) in `HTML.Content`; `Type` `"raw"` is the only value, and `&octen.ExtractHTMLOptions{}` is sent as `{}`, which means the same. Up to 10 MiB is returned per URL, cut from the end beyond that, and a request returns at most 50 MiB of HTML, after which the remaining URLs come back without it; a result without HTML has a nil `HTML`, and `Meta.Warning` names the URL and the reason. HTML carries no surcharge. The response is read into memory whole and `RawJSON()` keeps a copy of the body, so a batch with HTML can hold about twice its size. `PageStructure`, `Category`, `Title`, `FullContent`, `TimePublished`, `Favicon` and `CoverImage` are pointers that are `nil` when the server sends `null` or leaves them out.
+Extract notes: each URL gets its own result with a `Status`, so a call can succeed while some URLs fail (`Status` is `"failed"` with an `ErrorMessage`); failed URLs are not billed. Match results to your input by `URL` rather than by position. With `Query`, each result carries `Highlights` instead of `FullContent`. `Mode` is `standard` (the default), `advanced` (slower, more expensive, for pages that are hard to reach) or `auto` (picks one per URL); each result's `ResolvedMode` is the mode that URL is billed at, and `Meta.Usage.SuccessfulByMode` counts them. The body's `Timeout` (1 to 60 s, default 30) bounds each URL on the server; it is not the SDK's HTTP timeout, which Extract derives from it (see [Client options](#client-options)). `IncludeLinks` set to `&octen.ExtractLinksOptions{}` is sent as `{}` and returns links with the server defaults; `nil` leaves links out. `IncludeHTML` returns each successful page's HTML in `HTML.Content`. `Type` `"raw"` (the default; `&octen.ExtractHTMLOptions{}` is sent as `{}` and means the same) returns the HTML as fetched; `"sanitized"` removes scripts and script-related content such as inline event handlers and keeps everything else. Up to 10 MiB is returned per URL, cut from the end beyond that, and a request returns at most 50 MiB of HTML, after which the remaining URLs come back without it; a result without HTML has a nil `HTML`, and `Meta.Warning` names the URL and the reason. `IncludeBrand` set to `&octen.ExtractBrandOptions{}` is sent as `{}` and returns the brand information detected on each successful page in `Brand`: name, color scheme, logo, colors, fonts and the detection confidence. Detection can take longer, so raise `Timeout` accordingly. A successful result without a brand has a nil `Brand`, and `Meta.Warning` names the URL. HTML and brand information are not billed separately. The response is read into memory whole and `RawJSON()` keeps a copy of the body, so a batch with HTML can hold about twice its size. `PageStructure`, `Category`, `Title`, `FullContent`, `TimePublished`, `Favicon` and `CoverImage` are pointers that are `nil` when the server sends `null` or leaves them out.
 
 Embedding notes: `Data.Results[i].Index` is the position in `Input`. `InputType` `"query"` adds a retrieval prompt (counted in `InputTokens`); use `"document"` or leave it unset for the texts you index. Texts longer than 10,000 characters are cut by the server, which says so in `Meta.Warning`. VL Embedding: `ImageContent` takes a public URL or base64 data, `VideoContent` a public URL; the server must be able to fetch the URL, otherwise it answers with a 400 (`ErrBadRequest`). A long video can take longer than the default 30 s timeout: pass `WithRequestTimeout` for that call. Each result's `Type` is `vl` or `fusion`.
 

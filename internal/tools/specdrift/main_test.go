@@ -172,6 +172,82 @@ func TestChangedEnumValueIsDrift(t *testing.T) {
 	}
 }
 
+// An object without properties is legal in a request; before 0.8.4 it stopped the whole check.
+func TestRequestObjectWithoutPropertiesIsCompared(t *testing.T) {
+	withProbe := func(probe map[string]any) string {
+		return edited(t, "SearchRequest", func(props map[string]any) {
+			if probe != nil {
+				props["probe"] = probe
+			}
+		})
+	}
+	bare := map[string]any{"type": "object"}
+	typed := map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}}}
+	for name, tc := range map[string]struct {
+		snapshot, live map[string]any
+		code           int
+		want           string
+	}{
+		"added":        {nil, bare, 1, "request.probe: in live spec but not in snapshot"},
+		"gains fields": {bare, typed, 1, "request.probe: free-form mismatch"},
+		"loses fields": {typed, bare, 1, "request.probe: free-form mismatch"},
+		"removed":      {bare, nil, 1, "request.probe: in snapshot but not in live spec"},
+		"unchanged":    {bare, bare, 0, "No drift"},
+	} {
+		code, out, errOut := runWith(t, withProbe(tc.live), withProbe(tc.snapshot))
+		if code != tc.code || !strings.Contains(out+errOut, tc.want) {
+			t.Errorf("%s: exit %d, want %d with %q; got: %s%s", name, code, tc.code, tc.want, out, errOut)
+		}
+	}
+}
+
+// A live schema Flatten cannot read is reported as drift and the other schemas are still compared.
+func TestUnsupportedLiveSchemaDoesNotHideOtherDrift(t *testing.T) {
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	dig(doc, "components", "schemas", "SearchRequest", "properties")["probe"] = map[string]any{"oneOf": []any{map[string]any{"type": "string"}}}
+	dig(doc, "components", "schemas", "ExtractResult", "properties")["brand_new_field"] = map[string]any{"type": "string"}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsupported := writeFile(t, string(out))
+	code, _, errOut := runWith(t, unsupported, snapshotPath)
+	for _, want := range []string{"/search request: not compared", "SearchRequest.probe", "brand_new_field"} {
+		if code != 1 || !strings.Contains(errOut, want) {
+			t.Errorf("live: exit %d, want 1 with %q; stderr: %s", code, want, errOut)
+		}
+	}
+	if code, _, errOut := runWith(t, snapshotPath, unsupported); code != 2 || !strings.Contains(errOut, "cannot read the snapshot") {
+		t.Errorf("snapshot: exit %d, want 2; stderr: %s", code, errOut)
+	}
+}
+
+// Ordinary endpoints, Monitor operations, Search Agent and the webhook each have their own Flatten call.
+func TestUnsupportedLiveSchemaIsReportedForEveryKind(t *testing.T) {
+	union := map[string]any{"oneOf": []any{map[string]any{"type": "string"}}}
+	for schema, want := range map[string]string{
+		"SearchRequest":         "/search request: not compared",
+		"ExtractResult":         "/extract response: not compared",
+		"MonitorCreateRequest":  "POST /monitors request: not compared",
+		"MonitorRunListData":    "GET /monitors/{id}/runs response: not compared",
+		"SearchAgentTask":       "GET /v1/agent/{task_id} response: not compared",
+		"MonitorWebhookPayload": "webhook payload response: not compared",
+	} {
+		live := edited(t, schema, func(props map[string]any) { props["probe"] = union })
+		code, _, errOut := runWith(t, live, snapshotPath)
+		if code != 1 || !strings.Contains(errOut, want) {
+			t.Errorf("%s: exit %d, want 1 with %q; stderr: %s", schema, code, want, errOut)
+		}
+	}
+}
+
 func TestHTTPFetch(t *testing.T) {
 	snapshot, err := os.ReadFile(snapshotPath)
 	if err != nil {

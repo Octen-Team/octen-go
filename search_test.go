@@ -114,8 +114,8 @@ func TestEndpointPathsAndBodies(t *testing.T) {
 			}
 			return r.RequestID, r.RawJSON(), nil
 		}},
-		{"place", "/place-search", `{"query":"q","places":{"count":3},"latitude":1.5,"longitude":-2}`, func() (string, []byte, error) {
-			r, err := c.PlaceSearch.Search(ctx, PlaceSearchParams{Query: "q", Places: &PlaceCardOptions{Count: count}, Latitude: Float64(1.5), Longitude: Float64(-2)})
+		{"place", "/place-search", `{"query":"q","places":{"count":3,"mode":"lite","sort":"distance"},"latitude":1.5,"longitude":-2}`, func() (string, []byte, error) {
+			r, err := c.PlaceSearch.Search(ctx, PlaceSearchParams{Query: "q", Places: &PlaceCardOptions{Count: count, Mode: String("lite"), Sort: String("distance")}, Latitude: Float64(1.5), Longitude: Float64(-2)})
 			if err != nil {
 				return "", nil, err
 			}

@@ -17,7 +17,7 @@ import (
 	octen "github.com/Octen-Team/octen-go"
 )
 
-// Extract against production (billed per successful URL; about 11 URLs per full run), with
+// Extract against production (billed per successful URL; about 15 URLs per full run), with
 // OCTEN_LIVE=1 and OCTEN_API_KEY. Each option is checked against a control on the same URL, and
 // every control asserts the property the option must change, so a control that cannot fail fails itself.
 const (
@@ -28,12 +28,41 @@ const (
 	// Only the max_age_seconds case fetches it, so its cache age comes from earlier runs.
 	extractC      = "https://www.iana.org/help/example-domains"
 	extractBroken = "https://octen-sdk-live-check.invalid/"
+	// Plain text, so it has no brand.
+	extractPlainText = "https://www.rfc-editor.org/rfc/rfc2606.txt"
 )
 
 var (
 	markdownLink    = regexp.MustCompile(`\]\(https?://`)
 	markdownHeading = regexp.MustCompile(`(?m)^#{1,6} `)
+	paragraph       = regexp.MustCompile(`(?is)<p[\s>].*?</p>`)
+	htmlTag         = regexp.MustCompile(`<[^>]*>`)
+	scriptTag       = regexp.MustCompile(`(?i)<script\b[^>]*>`)
+	scriptType      = regexp.MustCompile(`(?i)\btype\s*=\s*["']?([^"'\s>]+)`)
+	hexColor        = regexp.MustCompile(`^#[0-9A-F]{6}$`)
 )
+
+// executableScripts counts the script tags a browser runs: no type, a JavaScript type or a module.
+// Data blocks such as application/ld+json do not count.
+func executableScripts(html string) int {
+	n := 0
+	for _, tag := range scriptTag.FindAllString(html, -1) {
+		m := scriptType.FindStringSubmatch(tag)
+		if m == nil || strings.EqualFold(m[1], "module") || strings.Contains(strings.ToLower(m[1]), "javascript") {
+			n++
+		}
+	}
+	return n
+}
+
+// paragraphText returns how many bytes of text the paragraphs hold.
+func paragraphText(html string) int {
+	n := 0
+	for _, p := range paragraph.FindAllString(html, -1) {
+		n += len(strings.TrimSpace(htmlTag.ReplaceAllString(p, "")))
+	}
+	return n
+}
 
 type extractItems map[string]octen.ExtractResult
 
@@ -194,18 +223,91 @@ func TestLiveExtract(t *testing.T) {
 		}
 	})
 
-	t.Run("include_html_raw_vs_omitted", func(t *testing.T) {
+	t.Run("include_html_raw_vs_sanitized_vs_omitted", func(t *testing.T) {
 		if h := extractSuccess(t, plain(t), extractA, "control").HTML; h != nil {
 			t.Fatalf("control without include_html has html (%d bytes)", len(h.Content))
 		}
-		got := extractSuccess(t, liveExtractCall(t, c, "html raw", octen.ExtractParams{URLs: []string{extractA}, IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String("raw")}}), extractA, "html raw")
-		if got.HTML == nil {
-			t.Fatal("include_html raw returned no html")
+		scripts := map[string]int{}
+		for _, typ := range []string{"raw", "sanitized"} {
+			got := extractSuccess(t, liveExtractCall(t, c, "html "+typ, octen.ExtractParams{URLs: []string{extractA}, IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String(typ)}}), extractA, "html "+typ)
+			if got.HTML == nil {
+				t.Fatalf("include_html %s returned no html", typ)
+			}
+			html := got.HTML.Content
+			scripts[typ] = executableScripts(html)
+			text := paragraphText(html)
+			t.Logf("%s: %d bytes, %d of them paragraph text, %d executable scripts", typ, len(html), text, scripts[typ])
+			// The article has about 17 KB of paragraph text; a page that lost it is not a sanitized page.
+			if l := strings.ToLower(html); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") || text < 5000 {
+				t.Fatalf("%s html is not the whole article: %.200q", typ, html)
+			}
 		}
-		html := strings.ToLower(got.HTML.Content)
-		t.Logf("html %d bytes", len(got.HTML.Content))
-		if !strings.Contains(html, "<html") || !strings.Contains(html, "</html>") {
-			t.Fatalf("html does not look like a page: %.200q", got.HTML.Content)
+		if scripts["raw"] == 0 {
+			t.Fatal("raw html has no executable script, so it cannot tell sanitized from raw")
+		}
+		if scripts["sanitized"] != 0 {
+			t.Errorf("sanitized html has %d executable scripts, want none", scripts["sanitized"])
+		}
+	})
+
+	t.Run("include_brand_vs_omitted", func(t *testing.T) {
+		if b := extractSuccess(t, plain(t), extractB, "control").Brand; b != nil {
+			t.Fatalf("control without include_brand has a brand: %+v", b)
+		}
+		b := extractSuccess(t, liveExtractCall(t, c, "brand", octen.ExtractParams{URLs: []string{extractB}, IncludeBrand: &octen.ExtractBrandOptions{}, Timeout: octen.Int(60)}), extractB, "brand").Brand
+		if b == nil {
+			t.Fatal("include_brand returned no brand")
+		}
+		got, _ := json.Marshal(b)
+		t.Logf("brand=%.900s", got)
+		if b.Name == nil || *b.Name == "" || b.Colors == nil || b.Confidence == nil {
+			t.Fatal("want a brand with a name, colors and a confidence")
+		}
+		colors := 0
+		for name, v := range map[string]*string{"primary": b.Colors.Primary, "secondary": b.Colors.Secondary, "accent": b.Colors.Accent,
+			"background": b.Colors.Background, "text": b.Colors.Text, "link": b.Colors.Link} {
+			if v == nil {
+				continue
+			}
+			colors++
+			if !hexColor.MatchString(*v) {
+				t.Errorf("%s color = %q, want #RRGGBB", name, *v)
+			}
+		}
+		if colors == 0 {
+			t.Error("no color is set")
+		}
+		if o := b.Confidence.Overall; o != "high" && o != "medium" && o != "low" {
+			t.Errorf("confidence = %q, want high, medium or low", o)
+		}
+	})
+
+	t.Run("include_brand_without_a_brand_is_named_in_the_warning", func(t *testing.T) {
+		call := func(name string, brand *octen.ExtractBrandOptions) (octen.ExtractResult, string) {
+			t.Helper()
+			res, err := c.Extract.Extract(liveContext(t), octen.ExtractParams{URLs: []string{extractPlainText}, IncludeBrand: brand, Timeout: octen.Int(60)})
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if res.Data == nil || len(res.Data.Results) != 1 || res.Data.Results[0].Status != "success" {
+				t.Fatalf("%s: want one successful result, got %.600s", name, res.RawJSON())
+			}
+			warning := ""
+			if res.Meta != nil && res.Meta.Warning != nil {
+				warning = *res.Meta.Warning
+			}
+			t.Logf("%s: request_id=%s warning=%q", name, res.RequestID, warning)
+			return res.Data.Results[0], warning
+		}
+		if _, warning := call("control", nil); strings.Contains(warning, extractPlainText) {
+			t.Fatalf("control warning %q names the URL, so it cannot show the effect of include_brand", warning)
+		}
+		r, warning := call("brand", &octen.ExtractBrandOptions{})
+		if r.Brand != nil {
+			t.Fatalf("a plain text page has a brand: %+v", r.Brand)
+		}
+		if !strings.Contains(warning, extractPlainText) {
+			t.Errorf("meta.warning = %q, want it to name %s", warning, extractPlainText)
 		}
 	})
 
@@ -292,7 +394,7 @@ func TestLiveExtract(t *testing.T) {
 			{"unknown mode", "mode", broken(octen.ExtractParams{Mode: octen.String("fastest")})},
 			{"unknown format", "format", broken(octen.ExtractParams{Format: octen.String("html")})},
 			{"unknown include_links.scope", "include_links.scope", broken(octen.ExtractParams{IncludeLinks: &octen.ExtractLinksOptions{Scope: octen.String("prefer_none")}})},
-			{"unknown include_html.type", "include_html.type", broken(octen.ExtractParams{IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String("sanitized")}})},
+			{"unknown include_html.type", "include_html.type", broken(octen.ExtractParams{IncludeHTML: &octen.ExtractHTMLOptions{Type: octen.String("clean")}})},
 		} {
 			_, err := c.Extract.Extract(liveContext(t), tc.p)
 			t.Logf("%s: %v", tc.name, err)

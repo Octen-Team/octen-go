@@ -391,6 +391,44 @@ func TestLiveMatrixPlaceSearch(t *testing.T) {
 			t.Fatalf("want exactly 1 web result, got %+v", res.Data)
 		}
 	})
+
+	// The three calls differ only in Places, so the order and the mode are what changes.
+	cards := func(t *testing.T, o octen.PlaceCardOptions) []int {
+		t.Helper()
+		start := time.Now()
+		res, err := c.PlaceSearch.Search(liveContext(t), octen.PlaceSearchParams{
+			Query: "coffee shop", Latitude: octen.Float64(47.6062), Longitude: octen.Float64(-122.3321),
+			Places:    &o,
+			WebSearch: &octen.PlaceWebSearchOptions{Enable: octen.Bool(false)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		matrixOK(t, res.RequestID, start)
+		if res.Data == nil || len(res.Data.Places) == 0 {
+			t.Fatalf("no places: %+v", res.Data)
+		}
+		var distances []int
+		for _, p := range res.Data.Places {
+			distances = append(distances, p.Distance)
+		}
+		t.Logf("distances=%v", distances)
+		return distances
+	}
+	t.Run("sort_distance_vs_default", func(t *testing.T) {
+		if control := cards(t, octen.PlaceCardOptions{Count: octen.Int(20)}); slices.IsSorted(control) {
+			t.Skip("inconclusive: the default order is already nearest first")
+		}
+		got := cards(t, octen.PlaceCardOptions{Count: octen.Int(20), Sort: octen.String("distance")})
+		if !slices.IsSorted(got) || got[0] == got[len(got)-1] {
+			t.Errorf("distances = %v, want nearest first over more than one distance", got)
+		}
+	})
+	// The reference does not say how lite results differ, so this shows only that the value is
+	// accepted; the places.mode=turbo row of TestLiveMatrixNegative shows the server reads it.
+	t.Run("mode_lite_is_accepted", func(t *testing.T) {
+		cards(t, octen.PlaceCardOptions{Count: octen.Int(3), Mode: octen.String("lite")})
+	})
 }
 
 func TestLiveMatrixDesignSearch(t *testing.T) {
@@ -462,6 +500,9 @@ func TestLiveMatrixNegative(t *testing.T) {
 	namesField := map[string]string{
 		"search result_type=fancy":                     "result_type",
 		"broadSearch search_options.result_type=fancy": "result_type",
+		"placeSearch places.mode=turbo":                "places.mode",
+		"placeSearch places.sort=nearest":              "places.sort",
+		"placeSearch places.sort without coordinates":  "places.sort",
 	}
 	news := func(name string, p octen.NewsSearchParams) negCase {
 		return negCase{name, func(ctx context.Context) error { _, err := c.Search.NewsSearch(ctx, p); return err }}
@@ -523,6 +564,10 @@ func TestLiveMatrixNegative(t *testing.T) {
 		place("placeSearch radius=50001", octen.PlaceSearchParams{Query: q, Latitude: octen.Float64(47.6), Longitude: octen.Float64(-122.3), Radius: octen.Int(50001)}),
 		place("placeSearch user_location.type=exact", octen.PlaceSearchParams{Query: q, UserLocation: &octen.PlaceUserLocation{Type: octen.String("exact")}}),
 		place("placeSearch places.count=21", octen.PlaceSearchParams{Query: q, Places: &octen.PlaceCardOptions{Count: octen.Int(21)}}),
+		place("placeSearch places.mode=turbo", octen.PlaceSearchParams{Query: q, Places: &octen.PlaceCardOptions{Mode: octen.String("turbo")}}),
+		place("placeSearch places.sort=nearest", octen.PlaceSearchParams{Query: q, Latitude: octen.Float64(47.6), Longitude: octen.Float64(-122.3),
+			Places: &octen.PlaceCardOptions{Sort: octen.String("nearest")}}),
+		place("placeSearch places.sort without coordinates", octen.PlaceSearchParams{Query: q, Places: &octen.PlaceCardOptions{Sort: octen.String("distance")}}),
 		premier("searchPremier count=0", octen.SearchParams{Query: q, Count: octen.Int(0)}),
 		premier("searchPremier query of 1001 chars (max 1000)", octen.SearchParams{Query: strings.Repeat("a", 1001)}),
 		image("imageSearch count=31", octen.ImageSearchParams{Inputs: textImage, Count: octen.Int(31)}),
