@@ -168,7 +168,7 @@ func TestFlattenStructuralErrors(t *testing.T) {
 		name, schemas, want string
 		side                Side
 	}{
-		{"free-form request object", `{"X":{"type":"object","properties":{"a":{"type":"object"}}}}`, "properties", Request},
+		{"free-form request root", `{"X":{"type":"object"}}`, "root schema is a free-form object", Request},
 		{"missing ref target", `{"X":{"$ref":"#/components/schemas/Nope"}}`, "Nope", Request},
 		{"direct cycle", `{"X":{"type":"object","properties":{"self":{"$ref":"#/components/schemas/X"}}}}`, "cycle", Request},
 		{"indirect cycle", `{"B":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/B"}}},
@@ -193,6 +193,15 @@ func TestFlattenSiblingReuseIsNotACycle(t *testing.T) {
 		"X":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/B"},"b":{"$ref":"#/components/schemas/B"}}}}`)
 	if got := keys(mustFlatten(t, doc, "X", Request).Properties); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Errorf("properties = %v, want [a b]", got)
+	}
+}
+
+func TestFlattenRequestFreeFormObject(t *testing.T) {
+	for _, m := range []string{`{"type":"object"}`, `{"type":"object","additionalProperties":true}`} {
+		f := mustFlatten(t, parse(t, `{"X":{"type":"object","properties":{"m":`+m+`}}}`), "X", Request)
+		if s := f.Properties["m"]; s.Kind != KindObject || !s.Object.FreeForm {
+			t.Errorf("%s = %+v, want free-form object", m, s)
+		}
 	}
 }
 
@@ -221,7 +230,6 @@ func TestFlattenAdditionalPropertiesTrueIsFreeForm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { wantErr(t, parse(t, schemas), "X", Response, "additionalProperties") })
 	}
-	wantErr(t, parse(t, `{"X":{"type":"object","properties":{"m":{"type":"object","additionalProperties":true}}}}`), "X", Request, "free-form")
 }
 
 func TestEndpointSchemasFlatten(t *testing.T) {

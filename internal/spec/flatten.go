@@ -63,7 +63,8 @@ type Schema struct {
 type Object struct {
 	Properties map[string]*Schema
 	Required   []string
-	// FreeForm is an object without declared properties (a Go map on the SDK side).
+	// FreeForm is an object without declared properties: a Go map on the SDK side, or in a request a
+	// struct without fields.
 	FreeForm bool
 }
 
@@ -627,9 +628,6 @@ func (c *ctx) build(m *merged, where string) *Schema {
 	case "object":
 		if m.items != nil || m.enum != nil {
 			fail(where, `object with "items" or "enum"`)
-		}
-		if m.props == nil && c.side == Request {
-			fail(where, `request object without "properties" (free-form)`)
 		}
 		obj := &Object{Properties: map[string]*Schema{}, FreeForm: m.props == nil}
 		for _, k := range sortedKeys(m.props) {

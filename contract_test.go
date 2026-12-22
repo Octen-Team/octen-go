@@ -324,6 +324,9 @@ func (d *describer) object(t reflect.Type, path string, stack []reflect.Type) *s
 		obj.Properties[name] = d.schema(f.Type, p, enum, hasEnum, stack)
 	}
 	sort.Strings(obj.Required)
+	// An options struct without fields can only send {}, like a spec object without properties. In a
+	// response it would drop the data, so there it stays a mismatch.
+	obj.FreeForm = d.side == spec.Request && t.NumField() == 0
 	return obj
 }
 
@@ -545,6 +548,38 @@ func TestDescriberShapeRules(t *testing.T) {
 	}
 }
 
+// An options struct without fields stands for a request object without properties, and only for that.
+func TestEmptyStructMatchesOnlyARequestObjectWithoutProperties(t *testing.T) {
+	type empty struct{}
+	type holder struct {
+		M *empty `json:"m,omitempty"`
+	}
+	bare := `{"type":"object"}`
+	typed := `{"type":"object","properties":{"a":{"type":"string"}}}`
+	for _, tc := range []struct {
+		name, schema string
+		side         spec.Side
+		match        bool
+	}{
+		{"request without properties", bare, spec.Request, true},
+		{"request with properties", typed, spec.Request, false},
+		{"response without properties", bare, spec.Response, false},
+	} {
+		doc, err := spec.Parse([]byte(`{"components":{"schemas":{"X":{"type":"object","properties":{"m":` + tc.schema + `}}}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		flat, err := spec.Flatten(doc, "X", tc.side)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &describer{side: tc.side}
+		if diff := spec.Diff(d.object(reflect.TypeOf(holder{}), "X", nil), flat, tc.side); (len(diff) == 0) != tc.match {
+			t.Errorf("%s: diff %q, want match %v", tc.name, diff, tc.match)
+		}
+	}
+}
+
 // Every SDK method must be covered by contractCases, and nothing else may be listed there.
 func TestContractCoversEverySDKMethod(t *testing.T) {
 	// Counts the methods of every service on Client, so a new service cannot be left out.
@@ -577,8 +612,8 @@ func TestContractCoversEverySDKMethod(t *testing.T) {
 	}
 }
 
-// The Search Agent request has a oneOf (message content) and a free-form object (the JSON schema) that
-// spec.Flatten refuses in a request, so its fields, required lists and enums are compared directly.
+// The Search Agent request has a oneOf (message content) that spec.Flatten refuses in a request, so
+// its fields, required lists and enums are compared directly.
 // Its responses carry no code, msg or data, so they are compared without the envelope check.
 func TestContractSearchAgent(t *testing.T) {
 	doc := loadContractDoc(t)

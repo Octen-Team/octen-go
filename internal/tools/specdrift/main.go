@@ -1,6 +1,6 @@
 // Command specdrift compares the SDK endpoints' schemas and the request values the SDK relies on
-// (localChecks) in the live OpenAPI spec with testdata/openapi.json. Exit codes: 0 no drift, 1 drift,
-// 2 cannot run. It never rewrites the snapshot, which is updated by hand after a drift is reviewed.
+// (localChecks) in the live OpenAPI spec with testdata/openapi.json, which it never rewrites. Exit
+// codes: 0 no drift, 1 drift or a live schema it does not support, 2 cannot run.
 package main
 
 import (
@@ -37,8 +37,8 @@ var monitorOps = []struct{ method, path string }{
 	{"get", "/monitors/{id}/runs/{run_id}"}, {"get", "/monitors/{id}/events"},
 }
 
-// The Search Agent request holds a oneOf (message content) and a free-form object (the JSON schema)
-// that Flatten refuses in a request, so these schemas are compared as JSON without descriptions.
+// The Search Agent request holds a oneOf (message content) that Flatten refuses in a request, so
+// these schemas are compared as JSON without descriptions.
 var searchAgentRequestSchemas = []string{"SearchAgentRequest", "SearchAgentMessage", "SearchAgentTextContentBlock", "SearchAgentResponseFormat"}
 
 // Also compared as JSON: the operation (request reference and responses), and the prose rule that
@@ -98,6 +98,7 @@ type flatSchema struct {
 	name string
 	side spec.Side
 	obj  *spec.Object
+	err  error // the schema uses something Flatten does not support
 }
 
 func main() {
@@ -134,10 +135,18 @@ func run(getenv func(string) string, stdout, stderr io.Writer) (code int) {
 	}
 	seen := map[string]bool{}
 	for _, snap := range snapshot {
+		if snap.err != nil {
+			fmt.Fprintf(stderr, "specdrift: cannot read the snapshot (%s): %v\n", snapshotPath, snap.err)
+			return 2
+		}
 		seen[key(snap)] = true
 		l, ok := liveByKey[key(snap)]
 		if !ok {
 			diffs = append(diffs, key(snap)+": removed from live spec")
+			continue
+		}
+		if l.err != nil { // one unsupported schema must not hide the drift in the others
+			diffs = append(diffs, fmt.Sprintf("%s: not compared, extend internal/spec before updating the snapshot: %v", key(snap), l.err))
 			continue
 		}
 		for _, d := range compare(snap, l) {
@@ -237,10 +246,7 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 			side spec.Side
 		}{{req, spec.Request}, {res, spec.Response}} {
 			obj, err := spec.Flatten(doc, s.name, s.side)
-			if err != nil {
-				return nil, nil, err
-			}
-			out = append(out, flatSchema{path, s.side, obj})
+			out = append(out, flatSchema{path, s.side, obj, err})
 		}
 	}
 	for _, op := range monitorOps {
@@ -257,10 +263,7 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 				continue
 			}
 			obj, err := spec.Flatten(doc, s.name, s.side)
-			if err != nil {
-				return nil, nil, err
-			}
-			out = append(out, flatSchema{name, s.side, obj})
+			out = append(out, flatSchema{name, s.side, obj, err})
 		}
 	}
 	// POST /v1/agent answers with a oneOf (task or stream chunk); the SDK reads the task branch only.
@@ -270,20 +273,14 @@ func flattenAll(load func() ([]byte, error)) ([]flatSchema, []string, error) {
 	}
 	for _, s := range []struct{ label, name string }{{"POST /v1/agent", "SearchAgentResponse"}, {"GET /v1/agent/{task_id}", taskName}} {
 		obj, err := spec.Flatten(doc, s.name, spec.Response)
-		if err != nil {
-			return nil, nil, err
-		}
-		out = append(out, flatSchema{s.label, spec.Response, obj})
+		out = append(out, flatSchema{s.label, spec.Response, obj, err})
 	}
 	payloadName, err := doc.WebhookRequestRef("monitor.run.completed")
 	if err != nil {
 		return nil, nil, err
 	}
 	payload, err := spec.Flatten(doc, payloadName, spec.Response)
-	if err != nil {
-		return nil, nil, err
-	}
-	out = append(out, flatSchema{"webhook payload", spec.Response, payload})
+	out = append(out, flatSchema{"webhook payload", spec.Response, payload, err})
 
 	var values []string
 	for _, lc := range localChecks {
