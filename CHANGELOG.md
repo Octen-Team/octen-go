@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.8.4
+
+Request and response types now match the public API reference of 2026-12-22 (`testdata/openapi.json`).
+
+### Added
+
+- Extract `IncludeBrand` (`include_brand`): set it to `&octen.ExtractBrandOptions{}`, sent as `{}`, to get the brand information detected on each successful page in `ExtractResult.Brand`: name, color scheme, logo, colors, fonts and the detection confidence. A successful result without a brand has a nil `Brand`, and `Meta.Warning` names the URL. New types: `ExtractBrandOptions`, `ExtractBrand`, `ExtractBrandLogo`, `ExtractBrandColors`, `ExtractBrandFont` and `ExtractBrandConfidence`.
+- Extract `ExtractHTMLOptions.Type` `"sanitized"`: the page's HTML without scripts and script-related content such as inline event handlers.
+- Place Search `PlaceCardOptions.Mode` (`"standard"` or `"lite"`) and `PlaceCardOptions.Sort` (`"relevance"` or `"distance"`, nearest first, which requires `Latitude` and `Longitude`).
+
+### Fixed
+
+- `specdrift` compares request objects that have no properties, and a live schema it does not support no longer stops it from comparing the others.
+
 ## 0.8.3
 
 ### Added

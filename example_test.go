@@ -215,6 +215,7 @@ func ExampleExtractService_Extract() {
 		Format:       octen.String("markdown"),
 		IncludeLinks: &octen.ExtractLinksOptions{}, // {}: links with the server defaults
 		IncludeHTML:  &octen.ExtractHTMLOptions{Type: octen.String("raw")},
+		IncludeBrand: &octen.ExtractBrandOptions{}, // {}: name, logo, colors and fonts in r.Brand
 	})
 	if err != nil {
 		panic(err)

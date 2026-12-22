@@ -2,9 +2,13 @@ package octen
 
 import "encoding/json"
 
-// PlaceCardOptions controls place cards in a place search.
+// PlaceCardOptions controls place cards in a place search. Mode is "standard" (the default) or
+// "lite". Sort is "relevance" (the default) or "distance", nearest first, which requires
+// PlaceSearchParams.Latitude and Longitude.
 type PlaceCardOptions struct {
-	Count *int `json:"count,omitempty"`
+	Count *int    `json:"count,omitempty"`
+	Mode  *string `json:"mode,omitempty" enum:"standard,lite"`
+	Sort  *string `json:"sort,omitempty" enum:"relevance,distance"`
 }
 
 // PlaceWebSearchOptions controls the optional web search that accompanies a place search.

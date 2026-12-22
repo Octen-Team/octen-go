@@ -8,15 +8,7 @@
     "reason": "The spec marks webhook.url required on update, but the server accepts {\"rotate_secret\": true} alone for a monitor that already has a webhook, as the Monitor Webhooks docs show. The SDK sends url only when set."
   },
   {
-    "path": "SearchRequest.user_location",
-    "reason": "The API accepts user_location on /search and /search-premier (checked against production on 2026-12-17). The API reference lists it as of 2026-12-18, after this snapshot; remove this entry when the snapshot is refreshed."
-  },
-  {
     "path": "BroadSearchRequest.search_options.user_location",
     "reason": "The API accepts user_location inside search_options on /broad-search (checked against production on 2026-12-17); the API reference does not list it there yet."
-  },
-  {
-    "path": "ImageSearchRequest.user_location",
-    "reason": "The API accepts user_location on /image-search (checked against production on 2026-12-17). The API reference lists it as of 2026-12-18, after this snapshot; remove this entry when the snapshot is refreshed."
   }
 ]

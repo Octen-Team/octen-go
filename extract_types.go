@@ -18,11 +18,17 @@ type ExtractLinksOptions struct {
 	MaxLinks *int    `json:"max_links,omitempty"`
 }
 
-// ExtractHTMLOptions asks for each page's full HTML as fetched. Type "raw" is the only value; an
-// empty value (&ExtractHTMLOptions{}) is sent as {} and means raw. nil leaves HTML out.
+// ExtractHTMLOptions asks for each page's HTML: Type "raw" (the default) as fetched, "sanitized"
+// without scripts and script-related content such as inline event handlers. An empty value
+// (&ExtractHTMLOptions{}) is sent as {} and means raw; nil leaves HTML out.
 type ExtractHTMLOptions struct {
-	Type *string `json:"type,omitempty" enum:"raw"`
+	Type *string `json:"type,omitempty" enum:"raw,sanitized"`
 }
+
+// ExtractBrandOptions asks for the brand information detected on each page. It has no fields:
+// &ExtractBrandOptions{} is sent as {}; nil leaves brand information out. Detection can take longer,
+// so raise Timeout accordingly.
+type ExtractBrandOptions struct{}
 
 // ExtractParams is the request body of Extract. URLs must hold 1 to 20 URLs, each non-blank and at
 // most 2048 characters. Timeout is the per-URL limit on the server, not the HTTP timeout of the call.
@@ -38,6 +44,7 @@ type ExtractParams struct {
 	IncludeAudio  *bool                `json:"include_audio,omitempty"`
 	IncludeLinks  *ExtractLinksOptions `json:"include_links,omitempty"`
 	IncludeHTML   *ExtractHTMLOptions  `json:"include_html,omitempty"`
+	IncludeBrand  *ExtractBrandOptions `json:"include_brand,omitempty"`
 }
 
 // validate counts URL length in Unicode code points, like the TypeScript SDK.
@@ -69,9 +76,50 @@ type ExtractLink struct {
 	IsExternal bool   `json:"is_external,omitempty"`
 }
 
-// ExtractHTML is the page's full HTML, cut at 10 MiB. A response holds at most 50 MiB of HTML.
+// ExtractHTML is the page's HTML of the requested Type, cut at 10 MiB. A response holds at most
+// 50 MiB of HTML.
 type ExtractHTML struct {
 	Content string `json:"content,omitempty"`
+}
+
+// ExtractBrand is the brand information detected on a page; ExtractResult.Brand is nil when it was
+// not asked for or none was detected. ColorScheme is "light" or "dark". Name, ColorScheme and Logo
+// can be nil on their own, and Fonts is empty when none are detected.
+type ExtractBrand struct {
+	Name        *string                 `json:"name,omitempty"`
+	ColorScheme *string                 `json:"color_scheme,omitempty"`
+	Logo        *ExtractBrandLogo       `json:"logo,omitempty"`
+	Colors      *ExtractBrandColors     `json:"colors,omitempty"`
+	Fonts       []ExtractBrandFont      `json:"fonts,omitempty"`
+	Confidence  *ExtractBrandConfidence `json:"confidence,omitempty"`
+}
+
+// ExtractBrandLogo is the primary logo. URL is a data URI when the logo is an inline SVG.
+type ExtractBrandLogo struct {
+	URL string `json:"url,omitempty"`
+}
+
+// ExtractBrandColors holds the brand colors as uppercase hex codes (#RRGGBB); each is nil when it
+// cannot be determined.
+type ExtractBrandColors struct {
+	Primary    *string `json:"primary,omitempty"`
+	Secondary  *string `json:"secondary,omitempty"`
+	Accent     *string `json:"accent,omitempty"`
+	Background *string `json:"background,omitempty"`
+	Text       *string `json:"text,omitempty"`
+	Link       *string `json:"link,omitempty"`
+}
+
+// ExtractBrandFont is a font used on the page. Role is "heading", "body" or "code", and nil when it
+// cannot be determined.
+type ExtractBrandFont struct {
+	Family string  `json:"family,omitempty"`
+	Role   *string `json:"role,omitempty"`
+}
+
+// ExtractBrandConfidence is the detection confidence; Overall is "high", "medium" or "low".
+type ExtractBrandConfidence struct {
+	Overall string `json:"overall,omitempty"`
 }
 
 // ExtractPageStructure is the detected page structure; Secondary is nil when no sub-type applies.
@@ -108,6 +156,7 @@ type ExtractResult struct {
 	Audio           []ExtractMediaResource `json:"audio,omitempty"`
 	Links           []ExtractLink          `json:"links,omitempty"`
 	HTML            *ExtractHTML           `json:"html,omitempty"`
+	Brand           *ExtractBrand          `json:"brand,omitempty"`
 	ErrorMessage    string                 `json:"error_message,omitempty"`
 }
 

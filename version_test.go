@@ -9,7 +9,7 @@ func TestVersion(t *testing.T) {
 	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(Version) {
 		t.Fatalf("Version %q is not in MAJOR.MINOR.PATCH form", Version)
 	}
-	if Version != "0.8.3" {
-		t.Fatalf("Version = %q, want %q", Version, "0.8.3")
+	if Version != "0.8.4" {
+		t.Fatalf("Version = %q, want %q", Version, "0.8.4")
 	}
 }

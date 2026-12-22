@@ -27,6 +27,7 @@ func TestExtractSendsEveryParameter(t *testing.T) {
 		IncludeImages: Bool(true), IncludeVideos: Bool(false), IncludeAudio: Bool(true),
 		IncludeLinks: &ExtractLinksOptions{Scope: String("prefer_external"), MaxLinks: Int(7)},
 		IncludeHTML:  &ExtractHTMLOptions{Type: String("raw")},
+		IncludeBrand: &ExtractBrandOptions{},
 	}
 	cases := []struct {
 		name, want string
@@ -34,12 +35,17 @@ func TestExtractSendsEveryParameter(t *testing.T) {
 	}{
 		{"every field", `{"urls":["https://a.example/1","https://b.example/2"],"mode":"advanced","query":"pricing",` +
 			`"max_age_seconds":3600,"format":"text","timeout":45,"include_images":true,"include_videos":false,` +
-			`"include_audio":true,"include_links":{"scope":"prefer_external","max_links":7},"include_html":{"type":"raw"}}`, full},
+			`"include_audio":true,"include_links":{"scope":"prefer_external","max_links":7},"include_html":{"type":"raw"},` +
+			`"include_brand":{}}`, full},
 		{"unset fields omitted", `{"urls":["https://a.example/1"]}`, ExtractParams{URLs: []string{"https://a.example/1"}}},
 		{"empty include_links sent as {}", `{"urls":["https://a.example/1"],"include_links":{}}`,
 			ExtractParams{URLs: []string{"https://a.example/1"}, IncludeLinks: &ExtractLinksOptions{}}},
 		{"empty include_html sent as {}", `{"urls":["https://a.example/1"],"include_html":{}}`,
 			ExtractParams{URLs: []string{"https://a.example/1"}, IncludeHTML: &ExtractHTMLOptions{}}},
+		{"include_html sanitized", `{"urls":["https://a.example/1"],"include_html":{"type":"sanitized"}}`,
+			ExtractParams{URLs: []string{"https://a.example/1"}, IncludeHTML: &ExtractHTMLOptions{Type: String("sanitized")}}},
+		{"include_brand example of the reference", `{"urls":["https://octen.ai/"],"include_brand":{}}`,
+			ExtractParams{URLs: []string{"https://octen.ai/"}, IncludeBrand: &ExtractBrandOptions{}}},
 		{"zero values sent when set", `{"urls":["https://a.example/1"],"query":"","max_age_seconds":0,"timeout":0,"include_images":false}`,
 			ExtractParams{URLs: []string{"https://a.example/1"}, Query: String(""), MaxAgeSeconds: Int(0), Timeout: Int(0), IncludeImages: Bool(false)}},
 		{"mode auto, scope only", `{"urls":["https://a.example/1"],"mode":"auto","include_links":{"scope":"prefer_internal"}}`,
@@ -241,6 +247,54 @@ func TestExtractResponseDecodesHTML(t *testing.T) {
 	}
 	if rs[1].HTML != nil || resp.Meta.Warning == nil || *resp.Meta.Warning != "No HTML available for https://octen.ai/" {
 		t.Errorf("second result html = %+v, warning = %v", rs[1].HTML, resp.Meta.Warning)
+	}
+}
+
+// The first brand is the response example of the API reference, with a link color of its own because
+// the example repeats the text color. The others hold the null and empty values the schema documents.
+const extractBrandBody = `{"code":0,"msg":"success","request_id":"req_brand","data":{"results":[
+ {"url":"https://octen.ai/","status":"success","brand":{"name":"Octen","color_scheme":"dark",
+  "logo":{"url":"https://octen.ai/_next/static/media/logo-white.690e48c0.svg"},
+  "colors":{"primary":"#70F070","secondary":null,"accent":"#60FF70","background":"#080B12","text":"#FFFFFF","link":"#3366FF"},
+  "fonts":[{"family":"DM Sans","role":"body"},{"family":"Fraunces","role":"heading"}],"confidence":{"overall":"high"}}},
+ {"url":"https://a.example/","status":"success","brand":{"name":null,"color_scheme":null,"logo":null,
+  "colors":{"primary":null,"secondary":"#112233","accent":null,"background":null,"text":null,"link":null},
+  "fonts":[{"family":"Inter","role":null}],"confidence":{"overall":"low"}}},
+ {"url":"https://b.example/","status":"success","brand":{"fonts":[]}},
+ {"url":"https://c.example/","status":"success"}]}}`
+
+func TestExtractResponseDecodesBrand(t *testing.T) {
+	s := newFakeServer(t, func(w http.ResponseWriter, r *http.Request, n int) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, extractBrandBody)
+	})
+	c := newTestClient(t, s.URL)
+	resp, err := c.Extract.Extract(context.Background(), ExtractParams{URLs: []string{"https://octen.ai/"}, IncludeBrand: &ExtractBrandOptions{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []*ExtractBrand{
+		{
+			Name: String("Octen"), ColorScheme: String("dark"),
+			Logo: &ExtractBrandLogo{URL: "https://octen.ai/_next/static/media/logo-white.690e48c0.svg"},
+			Colors: &ExtractBrandColors{Primary: String("#70F070"), Accent: String("#60FF70"), Background: String("#080B12"),
+				Text: String("#FFFFFF"), Link: String("#3366FF")},
+			Fonts:      []ExtractBrandFont{{Family: "DM Sans", Role: String("body")}, {Family: "Fraunces", Role: String("heading")}},
+			Confidence: &ExtractBrandConfidence{Overall: "high"},
+		},
+		{Colors: &ExtractBrandColors{Secondary: String("#112233")}, Fonts: []ExtractBrandFont{{Family: "Inter"}}, Confidence: &ExtractBrandConfidence{Overall: "low"}},
+		{Fonts: []ExtractBrandFont{}},
+		nil,
+	}
+	if len(resp.Data.Results) != len(want) {
+		t.Fatalf("results = %d, want %d", len(resp.Data.Results), len(want))
+	}
+	for i, r := range resp.Data.Results {
+		if !reflect.DeepEqual(r.Brand, want[i]) {
+			got, _ := json.Marshal(r.Brand)
+			exp, _ := json.Marshal(want[i])
+			t.Errorf("%s: brand = %s, want %s", r.URL, got, exp)
+		}
 	}
 }
 

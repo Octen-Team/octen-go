@@ -285,6 +285,20 @@
                     "result_type": "dynamic",
                     "count": 10
                   }
+                },
+                "userLocation": {
+                  "summary": "Approximate User Location",
+                  "value": {
+                    "query": "Korean restaurants",
+                    "count": 5,
+                    "user_location": {
+                      "type": "approximate",
+                      "city": "San Francisco",
+                      "region": "California",
+                      "country": "US",
+                      "timezone": "America/Los_Angeles"
+                    }
+                  }
                 }
               }
             }
@@ -434,6 +448,20 @@
                     "query": "EU AI Act enforcement timeline",
                     "result_type": "dynamic",
                     "count": 10
+                  }
+                },
+                "userLocation": {
+                  "summary": "Approximate User Location",
+                  "value": {
+                    "query": "Korean restaurants",
+                    "count": 5,
+                    "user_location": {
+                      "type": "approximate",
+                      "city": "San Francisco",
+                      "region": "California",
+                      "country": "US",
+                      "timezone": "America/Los_Angeles"
+                    }
                   }
                 }
               }
@@ -1084,7 +1112,19 @@
                     "radius": 2000
                   }
                 },
-                "user_location": {
+                "nearest": {
+                  "summary": "Nearest First",
+                  "value": {
+                    "query": "Korean restaurants",
+                    "places": {
+                      "count": 5,
+                      "sort": "distance"
+                    },
+                    "latitude": 37.788,
+                    "longitude": -122.4075
+                  }
+                },
+                "userLocation": {
                   "summary": "Approximate User Location",
                   "value": {
                     "query": "Korean restaurants",
@@ -1100,7 +1140,7 @@
                     }
                   }
                 },
-                "web_results": {
+                "webResults": {
                   "summary": "Place Cards + Web Results",
                   "value": {
                     "query": "Korean restaurants in San Francisco",
@@ -1265,7 +1305,7 @@
                     "query": "pricing section for a SaaS landing page"
                   }
                 },
-                "images_only": {
+                "imagesOnly": {
                   "summary": "Images Only",
                   "value": {
                     "query": "iOS onboarding screen",
@@ -1286,7 +1326,7 @@
                     }
                   }
                 },
-                "web_results": {
+                "webResults": {
                   "summary": "Web Results Options",
                   "value": {
                     "query": "dark mode color contrast",
@@ -1609,7 +1649,7 @@
                     }
                   }
                 },
-                "follow_up": {
+                "followUp": {
                   "summary": "Follow-up Question",
                   "value": {
                     "query": "How tall is it?",
@@ -1769,7 +1809,7 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 },
                 "examples": {
-                  "not_enabled": {
+                  "notEnabled": {
                     "summary": "Not enabled",
                     "value": {
                       "code": 403,
@@ -1777,7 +1817,7 @@
                       "request_id": "req_abc123def456"
                     }
                   },
-                  "insufficient_balance": {
+                  "insufficientBalance": {
                     "summary": "Insufficient balance",
                     "value": {
                       "code": 403,
@@ -1805,7 +1845,7 @@
                       "request_id": "req_abc123def456"
                     }
                   },
-                  "rate_limit": {
+                  "rateLimit": {
                     "summary": "Rate limit exceeded",
                     "value": {
                       "code": 429,
@@ -1906,6 +1946,25 @@
                       }
                     ],
                     "count": 5
+                  }
+                },
+                "userLocation": {
+                  "summary": "Approximate user location",
+                  "value": {
+                    "inputs": [
+                      {
+                        "type": "text",
+                        "data": "Chinatown"
+                      }
+                    ],
+                    "count": 5,
+                    "user_location": {
+                      "type": "approximate",
+                      "city": "San Francisco",
+                      "region": "California",
+                      "country": "US",
+                      "timezone": "America/Los_Angeles"
+                    }
                   }
                 }
               }
@@ -2204,6 +2263,15 @@
                       "type": "raw"
                     }
                   }
+                },
+                "withBrand": {
+                  "summary": "With Brand Information",
+                  "value": {
+                    "urls": [
+                      "https://octen.ai/"
+                    ],
+                    "include_brand": {}
+                  }
                 }
               }
             }
@@ -2258,6 +2326,28 @@
                         ],
                         "html": {
                           "content": "<!DOCTYPE html><html lang=\"en\" class=\"__variable_e81478 __variable_3ef085 __variable_4a8dc5 __variable_4dc837\"><head><meta charSet=\"utf-8\"/>...</script></body></html>"
+                        },
+                        "brand": {
+                          "name": "Octen",
+                          "color_scheme": "dark",
+                          "logo": {
+                            "url": "https://octen.ai/_next/static/media/logo-white.690e48c0.svg"
+                          },
+                          "colors": {
+                            "primary": "#70F070",
+                            "secondary": null,
+                            "accent": "#60FF70",
+                            "background": "#080B12",
+                            "text": "#FFFFFF",
+                            "link": "#FFFFFF"
+                          },
+                          "fonts": [
+                            { "family": "DM Sans", "role": "body" },
+                            { "family": "Fraunces", "role": "heading" }
+                          ],
+                          "confidence": {
+                            "overall": "high"
+                          }
                         }
                       },
                       {
@@ -5249,7 +5339,7 @@
     "/v1/videos": {
       "post": {
         "summary": "Generate a video",
-        "description": "Generates a video from a text prompt, optionally guided by reference images or videos.",
+        "description": "Generates a video from a text prompt, optionally guided by reference images, videos, or audio.",
         "operationId": "post-video",
         "x-mint": {
           "href": "/api-reference/post-video",
@@ -7318,6 +7408,9 @@
             "type": "string",
             "maxLength": 1000,
             "description": "The search query.\n\n**Operators**\n\n- `site:<domain>`: restrict results to a single domain. For multiple domains, use `include_domains` and `exclude_domains`.\n- `-site:<domain>`: exclude a single domain from the results.\n- `before:<YYYY-MM-DD>`: return only pages published before this date.\n- `after:<YYYY-MM-DD>`: return only pages published after this date.\n- `\"<words>\"`: return only pages that contain every word inside the quotes.\n- `<term> OR <term>`: return pages that match either term."
+          },
+          "user_location": {
+            "$ref": "#/components/schemas/PlaceUserLocation"
           }
         },
         "allOf": [
@@ -8852,6 +8945,24 @@
             "minimum": 1,
             "maximum": 20,
             "description": "Maximum number of place cards to return."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "lite"
+            ],
+            "default": "standard",
+            "description": "Processing mode."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "relevance",
+              "distance"
+            ],
+            "default": "relevance",
+            "description": "Order of the place cards. `relevance` sorts by relevance to the query, and `distance` sorts from nearest to farthest. `distance` requires `latitude` and `longitude`."
           }
         }
       },
@@ -10394,12 +10505,17 @@
               "type": {
                 "type": "string",
                 "enum": [
-                  "raw"
+                  "raw",
+                  "sanitized"
                 ],
                 "default": "raw",
-                "description": "`raw` returns the HTML as fetched."
+                "description": "`raw` returns the HTML as fetched; `sanitized` removes scripts and script-related content such as inline event handlers, and keeps everything else."
               }
             }
+          },
+          "include_brand": {
+            "type": "object",
+            "description": "Controls whether to return brand information detected on the page. Brand detection can take longer, so raise `timeout` accordingly."
           }
         }
       },
@@ -10565,6 +10681,14 @@
               }
             }
           },
+          "brand": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExtractBrand"
+              }
+            ],
+            "description": "Brand information detected on the page. Returned for successful results when `include_brand` is set and a brand is detected."
+          },
           "error_message": {
             "type": "string",
             "description": "Failure reason. Only present when `status` is `failed`. See the Error Codes reference for the complete list of result-level error messages."
@@ -10631,6 +10755,111 @@
           "is_external": {
             "type": "boolean",
             "description": "Whether the link points to a different registered domain than the page."
+          }
+        }
+      },
+      "ExtractBrand": {
+        "type": "object",
+        "description": "Brand information detected on the page.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Brand name."
+          },
+          "color_scheme": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "The page's color scheme."
+          },
+          "logo": {
+            "type": "object",
+            "nullable": true,
+            "description": "The primary logo.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Logo URL. A data URI when the logo is an inline SVG."
+              }
+            }
+          },
+          "colors": {
+            "type": "object",
+            "description": "Brand colors as uppercase hex codes (`#RRGGBB`). Each is `null` when it cannot be determined.",
+            "properties": {
+              "primary": {
+                "type": "string",
+                "nullable": true,
+                "description": "Primary brand color."
+              },
+              "secondary": {
+                "type": "string",
+                "nullable": true,
+                "description": "Secondary brand color."
+              },
+              "accent": {
+                "type": "string",
+                "nullable": true,
+                "description": "Accent color for buttons and highlights."
+              },
+              "background": {
+                "type": "string",
+                "nullable": true,
+                "description": "Main page background color."
+              },
+              "text": {
+                "type": "string",
+                "nullable": true,
+                "description": "Body text color."
+              },
+              "link": {
+                "type": "string",
+                "nullable": true,
+                "description": "Link color."
+              }
+            }
+          },
+          "fonts": {
+            "type": "array",
+            "description": "Fonts used on the page. Empty when none are detected.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "family": {
+                  "type": "string",
+                  "description": "Font family name."
+                },
+                "role": {
+                  "type": "string",
+                  "nullable": true,
+                  "enum": [
+                    "heading",
+                    "body",
+                    "code"
+                  ],
+                  "description": "Where the font is used. `null` when it cannot be determined."
+                }
+              }
+            }
+          },
+          "confidence": {
+            "type": "object",
+            "description": "Detection confidence.",
+            "properties": {
+              "overall": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "description": "Overall detection confidence."
+              }
+            }
           }
         }
       },
@@ -13439,6 +13668,9 @@
             ],
             "default": "strict",
             "description": "Controls filtering of explicit/adult content. `off` disables filtering; `strict` drops all adult content."
+          },
+          "user_location": {
+            "$ref": "#/components/schemas/PlaceUserLocation"
           }
         }
       },
@@ -15935,6 +16167,7 @@
             "type": "string",
             "enum": [
               "minimax/minimax-h3",
+              "bytedance/seedance-2.6",
               "bytedance/seedance-2.5",
               "bytedance/seedance-2.5-flash",
               "google/veo-3.1",
@@ -15985,14 +16218,14 @@
             "items": {
               "$ref": "#/components/schemas/VideoFrameImage"
             },
-            "description": "Images to use as the first and last frames of the video."
+            "description": "Images to use as the first and last frames of the video. Seedance models require a `first_frame` when `last_frame` is set."
           },
           "input_references": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/VideoInputReference"
             },
-            "description": "Reference images or videos that guide generation without locking specific frames. Reference videos cannot be combined with `frame_images`."
+            "description": "Reference images, videos, or audio that guide generation without locking specific frames. Reference videos, and all references on Seedance models, cannot be combined with `frame_images`."
           },
           "generate_audio": {
             "type": "boolean",
@@ -16003,13 +16236,18 @@
             "type": "integer",
             "description": "Random seed, for more reproducible results."
           },
+          "return_last_frame": {
+            "type": "boolean",
+            "default": false,
+            "description": "Seedance models only. Set to `true` to also return the last frame of the video in `last_frame_url`."
+          },
           "draft": {
             "type": "boolean",
             "description": "Seedance 2.5 only. Set to `true` to render a 480p preview. Omit `resolution` or set it to `480p`."
           },
           "draft_video_id": {
             "type": "string",
-            "description": "Seedance 2.5 only. The `id` of a completed preview to render in 1080p. Can only be combined with `model` and `resolution` set to `1080p`."
+            "description": "Seedance 2.5 only. The `id` of a completed preview to render in 1080p. Can only be combined with `model`, `resolution` set to `1080p`, and `return_last_frame`."
           },
           "extra_params": {
             "type": "object",
@@ -16041,7 +16279,7 @@
       },
       "VideoInputReference": {
         "type": "object",
-        "description": "Set either `image` or `video`.",
+        "description": "Set one of `image`, `video`, or `audio`.",
         "properties": {
           "image": {
             "type": "string",
@@ -16050,6 +16288,10 @@
           "video": {
             "type": "string",
             "description": "Video URL (MP4 or MOV). Not supported by Veo 3.1 models."
+          },
+          "audio": {
+            "type": "string",
+            "description": "Audio URL (WAV or MP3). Seedance models only."
           }
         }
       },
@@ -16143,6 +16385,10 @@
           "video_url": {
             "type": "string",
             "description": "Signed download URL for the video file, present when `status` is `completed`. Valid for 7 days after generation."
+          },
+          "last_frame_url": {
+            "type": "string",
+            "description": "Download URL for the last frame of the video (JPEG), present when `return_last_frame` is `true` and `status` is `completed`. Expires with `video_url`."
           },
           "expires_at": {
             "type": "integer",
