@@ -35,6 +35,7 @@ const (
 var (
 	markdownLink    = regexp.MustCompile(`\]\(https?://`)
 	markdownHeading = regexp.MustCompile(`(?m)^#{1,6} `)
+	paragraphTag    = regexp.MustCompile(`(?i)<p[\s>]`)
 	scriptTag       = regexp.MustCompile(`(?i)<script\b[^>]*>`)
 	scriptType      = regexp.MustCompile(`(?i)\btype\s*=\s*["']?([^"'\s>]+)`)
 	hexColor        = regexp.MustCompile(`^#[0-9A-F]{6}$`)
@@ -225,9 +226,10 @@ func TestLiveExtract(t *testing.T) {
 			html := got.HTML.Content
 			scripts[typ] = executableScripts(html)
 			t.Logf("%s: %d bytes, %d executable scripts", typ, len(html), scripts[typ])
-			// The article title keeps an empty shell from passing as a sanitized page.
-			if l := strings.ToLower(html); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") || !strings.Contains(l, "web scraping") {
-				t.Fatalf("%s html does not look like the page: %.200q", typ, html)
+			// The paragraph count keeps a page that lost its body from passing as sanitized.
+			paragraphs := len(paragraphTag.FindAllString(html, -1))
+			if l := strings.ToLower(html); !strings.Contains(l, "<html") || !strings.Contains(l, "</html>") || paragraphs < 10 {
+				t.Fatalf("%s html is not the whole article (%d paragraphs): %.200q", typ, paragraphs, html)
 			}
 		}
 		if scripts["raw"] == 0 {
